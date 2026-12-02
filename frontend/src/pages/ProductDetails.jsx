@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Info, PackageCheck, XCircle } from 'lucide-react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Minus,
+  PackageCheck,
+  Plus,
+  ShoppingCart,
+  XCircle,
+} from 'lucide-react';
 import { getProductById, extractApiError } from '../services/productService';
 import { formatINR } from '../utils/formatCurrency';
+import { useCart } from '../hooks/useCart';
 import ProductImage from '../components/product/ProductImage';
 import Loading from '../components/common/Loading';
 import AlertBanner from '../components/common/AlertBanner';
@@ -10,8 +19,11 @@ import AlertBanner from '../components/common/AlertBanner';
 export function ProductDetails() {
   const { id } = useParams();
   const [product, setProduct] = useState(null);
+  const [selectedQty, setSelectedQty] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const { addToCart, getItemQuantity } = useCart();
 
   const fetchDetails = useCallback(async () => {
     setLoading(true);
@@ -19,6 +31,7 @@ export function ProductDetails() {
     try {
       const data = await getProductById(id, false);
       setProduct(data);
+      setSelectedQty(1);
     } catch (err) {
       const parsed = extractApiError(err, 'Unable to load product details.');
       setError(parsed.message);
@@ -63,7 +76,21 @@ export function ProductDetails() {
     );
   }
 
-  const inStock = product.stockQuantity > 0;
+  const isActive = product.active !== false;
+  const stock = Number.isInteger(product.stockQuantity) ? product.stockQuantity : 0;
+  const inStock = isActive && stock > 0;
+  const inCartQty = getItemQuantity(product.id);
+  const remainingAddable = Math.max(0, stock - inCartQty);
+  const maxSelectorQty = Math.max(1, remainingAddable);
+  const effectiveQty = Math.min(selectedQty, maxSelectorQty);
+  const canAdd = inStock && remainingAddable > 0;
+
+  const handleAdd = () => {
+    const result = addToCart(product, effectiveQty);
+    if (result.ok) {
+      setSelectedQty(1);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -114,7 +141,7 @@ export function ProductDetails() {
             {inStock ? (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                In Stock ({product.stockQuantity} available)
+                In Stock ({stock} available)
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700 ring-1 ring-inset ring-rose-600/20">
@@ -142,23 +169,79 @@ export function ProductDetails() {
               <dt className="text-xs font-medium text-slate-500">Availability</dt>
               <dd className="mt-0.5 inline-flex items-center gap-1 font-medium text-slate-800">
                 <PackageCheck className="h-4 w-4 text-brand-600" />
-                {inStock ? `${product.stockQuantity} units` : 'Restocking soon'}
+                {inStock ? `${stock} units` : 'Restocking soon'}
               </dd>
             </div>
           </dl>
 
-          <div className="mt-auto pt-6">
-            <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-              <span>
-                Shopping cart and checkout workflows are scheduled for upcoming phases and are not yet enabled.
-              </span>
+          <div className="mt-auto space-y-4 pt-6">
+            {inCartQty > 0 && (
+              <p className="text-xs font-medium text-brand-700">
+                Currently in cart: {inCartQty} {inCartQty === 1 ? 'unit' : 'units'}
+                {remainingAddable === 0 && inStock
+                  ? ' (maximum available stock reached).'
+                  : `. You can add up to ${remainingAddable} more.`}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              {canAdd && (
+                <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white">
+                  <button
+                    type="button"
+                    disabled={effectiveQty <= 1}
+                    onClick={() => setSelectedQty((q) => Math.max(1, q - 1))}
+                    aria-label="Decrease selected quantity"
+                    className="flex h-10 w-10 items-center justify-center rounded-l-lg text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Minus className="h-4 w-4" />
+                  </button>
+                  <span
+                    aria-label="Quantity to add"
+                    className="min-w-[2.5rem] px-2 text-center text-sm font-semibold text-slate-900"
+                  >
+                    {effectiveQty}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={effectiveQty >= remainingAddable}
+                    onClick={() => setSelectedQty((q) => Math.min(remainingAddable, q + 1))}
+                    aria-label="Increase selected quantity"
+                    className="flex h-10 w-10 items-center justify-center rounded-r-lg text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={!canAdd}
+                onClick={handleAdd}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none sm:flex-none"
+              >
+                <ShoppingCart className="h-4 w-4" />
+                {!inStock
+                  ? 'Out of Stock'
+                  : remainingAddable === 0
+                    ? 'Max Stock in Cart'
+                    : 'Add to Cart'}
+              </button>
+
+              {inCartQty > 0 && (
+                <Link
+                  to="/cart"
+                  className="inline-flex items-center justify-center rounded-lg border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700 transition hover:bg-brand-100"
+                >
+                  View Cart
+                </Link>
+              )}
             </div>
 
-            <div className="mt-4">
+            <div>
               <Link
                 to="/products"
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
               >
                 <ArrowLeft className="h-4 w-4" />
                 Continue Browsing

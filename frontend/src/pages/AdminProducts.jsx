@@ -472,6 +472,7 @@ export function AdminProducts() {
             : ''
         }
         confirmLabel="Deactivate Product"
+        loadingLabel="Deactivating..."
         loading={deactivating}
         onConfirm={handleConfirmDeactivate}
         onCancel={() => !deactivating && setDeactivateTarget(null)}

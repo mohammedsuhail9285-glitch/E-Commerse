@@ -1,4 +1,4 @@
-import api from './api';
+import api from './api.js';
 
 /**
  * Retrieves paginated products with optional search, category, status, and sorting filters.

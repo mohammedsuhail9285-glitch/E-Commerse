@@ -111,10 +111,11 @@ npm run build
 
 ---
 
-## Phase 1 & Phase 2 Verification Endpoints
+## Phase 1, Phase 2 & Phase 3 Verification Endpoints
 
 - **Customer Product Catalogue:** `http://localhost:5173/products` (root `/` redirects to `/products`)
 - **Product Details:** `http://localhost:5173/products/:id`
+- **Shopping Cart:** `http://localhost:5173/cart` *(guest cart using React Context + `localStorage` with live backend stock/price verification)*
 - **Admin Product Management (Local Dev Only):** `http://localhost:5173/admin/products`
 - **System Health Page:** `http://localhost:5173/system-status`
 - **Backend Health Endpoint:** `GET http://localhost:8080/api/health`

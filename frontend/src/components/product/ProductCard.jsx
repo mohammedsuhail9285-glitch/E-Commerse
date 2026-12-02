@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom';
+import { ShoppingCart } from 'lucide-react';
 import { formatINR } from '../../utils/formatCurrency';
+import { useCart } from '../../hooks/useCart';
 import ProductImage from './ProductImage';
 
 function getStockStatus(stockQuantity) {
@@ -22,7 +24,19 @@ function getStockStatus(stockQuantity) {
 }
 
 export function ProductCard({ product }) {
+  const { addToCart, getItemQuantity } = useCart();
   const stock = getStockStatus(product.stockQuantity);
+  const inCartQty = getItemQuantity(product.id);
+  const isAvailable = product.active !== false && product.stockQuantity > 0;
+  const reachedMaxStock = isAvailable && inCartQty >= product.stockQuantity;
+  const disableAdd = !isAvailable || reachedMaxStock;
+
+  let buttonLabel = 'Add to Cart';
+  if (!isAvailable) {
+    buttonLabel = 'Out of Stock';
+  } else if (reachedMaxStock) {
+    buttonLabel = 'Max in Cart';
+  }
 
   return (
     <article className="group flex h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md">
@@ -55,18 +69,40 @@ export function ProductCard({ product }) {
           </h3>
         </Link>
 
-        <p className="mt-1 text-xs text-slate-500">{product.brand}</p>
+        <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-500">
+          <span className="truncate">{product.brand}</span>
+          {inCartQty > 0 && (
+            <span className="shrink-0 font-medium text-brand-600">
+              In cart: {inCartQty}
+            </span>
+          )}
+        </div>
 
-        <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-4">
-          <span className="text-lg font-bold tracking-tight text-slate-900">
-            {formatINR(product.price)}
-          </span>
-          <Link
-            to={`/products/${product.id}`}
-            className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-brand-600 hover:bg-brand-600 hover:text-white"
-          >
-            View Details
-          </Link>
+        <div className="mt-auto space-y-3 border-t border-slate-100 pt-4">
+          <div className="flex items-baseline justify-between">
+            <span className="text-lg font-bold tracking-tight text-slate-900">
+              {formatINR(product.price)}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={disableAdd}
+              onClick={() => addToCart(product, 1)}
+              aria-label={`Add ${product.name} to cart`}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none"
+            >
+              <ShoppingCart className="h-3.5 w-3.5" />
+              {buttonLabel}
+            </button>
+            <Link
+              to={`/products/${product.id}`}
+              className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+            >
+              View Details
+            </Link>
+          </div>
         </div>
       </div>
     </article>

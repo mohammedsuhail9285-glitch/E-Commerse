@@ -7,6 +7,7 @@ export function ConfirmDialog({
   message,
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
+  loadingLabel = 'Processing...',
   loading = false,
   onConfirm,
   onCancel,
@@ -61,7 +62,7 @@ export function ConfirmDialog({
             disabled={loading}
             className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {loading ? 'Deactivating...' : confirmLabel}
+            {loading ? loadingLabel : confirmLabel}
           </button>
         </div>
       </div>

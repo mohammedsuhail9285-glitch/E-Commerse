@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { Menu, Search, ShoppingBag, ShoppingCart, X } from 'lucide-react';
+import { useCart } from '../../hooks/useCart';
 
 export function Navbar() {
   const [searchTerm, setSearchTerm] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const navigate = useNavigate();
+  const { totalItems } = useCart();
 
   const handleHeaderSearch = (event) => {
     event.preventDefault();
@@ -63,17 +65,30 @@ export function Navbar() {
         </form>
 
         <div className="flex items-center gap-2">
-          <div
-            title="Shopping cart will be enabled in Phase 3+"
-            aria-label="Cart placeholder — coming in a future phase"
-            className="relative inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-500"
+          <NavLink
+            to="/cart"
+            aria-label={`Shopping cart with ${totalItems} ${totalItems === 1 ? 'item' : 'items'}`}
+            className={({ isActive }) =>
+              `relative inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition ${
+                isActive
+                  ? 'border-brand-200 bg-brand-50 text-brand-700'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+              }`
+            }
           >
             <ShoppingCart className="h-4 w-4" />
             <span className="hidden sm:inline">Cart</span>
-            <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-              0
+            <span
+              data-testid="navbar-cart-count"
+              className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
+                totalItems > 0
+                  ? 'bg-brand-600 text-white'
+                  : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              {totalItems}
             </span>
-          </div>
+          </NavLink>
 
           <button
             type="button"
@@ -109,6 +124,13 @@ export function Navbar() {
               className={navLinkClasses}
             >
               Products
+            </NavLink>
+            <NavLink
+              to="/cart"
+              onClick={() => setMobileMenuOpen(false)}
+              className={navLinkClasses}
+            >
+              Shopping Cart ({totalItems})
             </NavLink>
             <NavLink
               to="/admin/products"
