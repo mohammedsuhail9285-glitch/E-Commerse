@@ -1,0 +1,120 @@
+# ShopSphere — Full-Stack E-Commerce Application
+
+A modern, production-oriented full-stack E-Commerce platform built with **React.js + Vite + Tailwind CSS**, **Java Spring Boot**, and **PostgreSQL (Spring Data JPA / Hibernate)**, using **Indian Rupees (INR ₹)** as the store currency.
+
+---
+
+## Project Structure
+
+```text
+E-Commerse/
+├── frontend/          # React.js (Vite + JavaScript + Tailwind CSS)
+├── backend/           # Java Spring Boot (Maven + Spring Data JPA + PostgreSQL)
+├── database/          # PostgreSQL initialization scripts and schema documentation
+├── documentation/     # Architecture, schema, and API reference docs
+├── .gitignore
+└── README.md
+```
+
+---
+
+## Prerequisites (Verified Local Environment)
+
+- **Java JDK 21 LTS** (`C:\Program Files\Java\jdk-21.0.10`) — required for Spring Boot 3.4.4 / Mockito / ByteBuddy compatibility (system default JDK 25.0.4 fails Mockito instrumentation on ByteBuddy 1.15.11)
+- **Apache Maven** `3.9.16`
+- **Node.js** `v24.12.0` & **npm** `11.6.2`
+- **PostgreSQL** `19.0` running on `localhost:5432` with database `ecommerce_db`
+
+---
+
+## Environment Configuration
+
+Never commit actual `.env` files or database credentials.
+
+### Backend (`backend\.env`)
+Spring Boot loads variables automatically from `backend\.env` via `DotenvEnvironmentPostProcessor` (searching `.env` and `backend\.env`) before resolving `application.yml`, while OS environment variables always take precedence.
+
+Create `backend\.env` from `backend\.env.example`:
+```cmd
+cd backend
+copy .env.example .env
+```
+Update `DB_PASSWORD` in `backend\.env`:
+```env
+SERVER_PORT=8080
+DB_URL=jdbc:postgresql://localhost:5432/ecommerce_db
+DB_USERNAME=postgres
+DB_PASSWORD=YOUR_LOCAL_POSTGRES_PASSWORD
+CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174
+```
+
+### Frontend (`frontend\.env`)
+Create `frontend\.env` from `frontend\.env.example`:
+```cmd
+cd frontend
+copy .env.example .env
+```
+Default local configuration:
+```env
+VITE_API_BASE_URL=http://localhost:8080/api
+VITE_RAZORPAY_KEY_ID=rzp_test_your_key_id
+```
+
+---
+
+## Windows CMD Commands to Run the Application
+
+### 1. Setup PostgreSQL Database
+Ensure PostgreSQL is running on `localhost:5432` and `ecommerce_db` exists:
+```cmd
+psql -U postgres -c "CREATE DATABASE ecommerce_db;"
+```
+
+### 2. Run Backend Tests & Start Spring Boot API
+Open a **Windows CMD** window in `d:\E-Commerse`:
+```cmd
+cd backend
+set JAVA_HOME=C:\Program Files\Java\jdk-21.0.10
+set PATH=%JAVA_HOME%\bin;%PATH%
+mvn test
+mvn spring-boot:run
+```
+Backend API will be available at:
+- **Base URL:** `http://localhost:8080`
+- **Health Check:** `http://localhost:8080/api/health`
+
+To build an executable JAR and run it directly:
+```cmd
+cd backend
+set JAVA_HOME=C:\Program Files\Java\jdk-21.0.10
+set PATH=%JAVA_HOME%\bin;%PATH%
+mvn package
+java -jar target\ecommerce-backend-0.0.1-SNAPSHOT.jar
+```
+
+### 3. Install Dependencies & Start React Frontend
+Open a **second Windows CMD** window in `d:\E-Commerse`:
+```cmd
+cd frontend
+npm install
+npm run dev
+```
+Frontend will start on:
+- **Default URL:** `http://localhost:5173` (or `http://localhost:5174` if `5173` is already in use)
+
+To lint and create a production build:
+```cmd
+cd frontend
+npm run lint
+npm run build
+```
+
+---
+
+## Phase 1 Verification Endpoints
+
+- **Frontend Status Dashboard:** `http://localhost:5173` (or `5174` if `5173` is occupied)
+- **Backend Health Endpoint:** `GET http://localhost:8080/api/health`
+  - Executes `SELECT 1, current_database()` against PostgreSQL via the configured `DataSource`.
+  - Returns `"status": "UP"` with `"database.databaseProduct": "PostgreSQL"`, `"database.databaseName": "ecommerce_db"`, and sanitized JDBC URL (`jdbc:postgresql://localhost:5432/ecommerce_db`).
+  - Returns `"status": "DEGRADED"` with `"database.status": "DOWN"` and masked error details if PostgreSQL is unreachable or authentication fails.
