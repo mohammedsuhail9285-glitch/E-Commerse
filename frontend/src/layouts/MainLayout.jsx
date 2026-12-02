@@ -24,6 +24,9 @@ export function MainLayout() {
             <Link to="/cart" className="transition hover:text-slate-900">
               Cart
             </Link>
+            <Link to="/orders/lookup" className="transition hover:text-slate-900">
+              Find Order
+            </Link>
             <Link to="/admin/products" className="transition hover:text-slate-900">
               Product Management
             </Link>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { RefreshCw, Trash2 } from 'lucide-react';
 import { useCart } from '../hooks/useCart';
 import CartItem from '../components/cart/CartItem';
@@ -9,6 +10,7 @@ import AlertBanner from '../components/common/AlertBanner';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 
 export function Cart() {
+  const location = useLocation();
   const {
     items,
     totalItems,
@@ -27,6 +29,9 @@ export function Cart() {
   } = useCart();
 
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [dismissedNotice, setDismissedNotice] = useState('');
+  const rawNotice = location.state?.notice || '';
+  const notice = rawNotice && rawNotice !== dismissedNotice ? rawNotice : '';
 
   useEffect(() => {
     refreshCart();
@@ -75,6 +80,14 @@ export function Cart() {
         )}
       </div>
 
+      {notice && (
+        <AlertBanner
+          variant="info"
+          message={notice}
+          onDismiss={() => setDismissedNotice(rawNotice)}
+        />
+      )}
+
       {syncError && (
         <AlertBanner
           variant="error"
@@ -115,6 +128,7 @@ export function Cart() {
               subtotal={subtotal}
               total={total}
               hasStockIssues={hasStockIssues}
+              syncError={syncError}
             />
           </div>
         </div>

@@ -1,5 +1,5 @@
-import { Link } from 'react-router-dom';
-import { ArrowLeft, Info } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { formatINR } from '../../utils/formatCurrency';
 
 export function CartSummary({
@@ -8,7 +8,11 @@ export function CartSummary({
   subtotal,
   total,
   hasStockIssues,
+  syncError = '',
 }) {
+  const navigate = useNavigate();
+  const canProceedToCheckout = availableUnits > 0 && !hasStockIssues && !syncError;
+
   return (
     <aside
       aria-label="Cart summary"
@@ -33,7 +37,7 @@ export function CartSummary({
       </dl>
 
       <div className="mt-4 flex items-baseline justify-between">
-        <span className="text-base font-semibold text-slate-900">Total</span>
+        <span className="text-base font-semibold text-slate-900">Order Total</span>
         <span className="text-2xl font-bold tracking-tight text-slate-900">
           {formatINR(total)}
         </span>
@@ -41,21 +45,24 @@ export function CartSummary({
 
       {hasStockIssues && (
         <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          One or more items in your cart need attention. Adjust quantities or remove unavailable items above.
+          Resolve unavailable or insufficient-stock items above before proceeding to checkout.
         </p>
       )}
 
-      <div className="mt-5 flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-        <span>
-          Checkout and payment processing will be introduced in upcoming phases.
-        </span>
-      </div>
+      <div className="mt-5 space-y-3">
+        <button
+          type="button"
+          disabled={!canProceedToCheckout}
+          onClick={() => navigate('/checkout')}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none"
+        >
+          Proceed to Checkout
+          <ArrowRight className="h-4 w-4" />
+        </button>
 
-      <div className="mt-5">
         <Link
           to="/products"
-          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
         >
           <ArrowLeft className="h-4 w-4" />
           Continue Shopping

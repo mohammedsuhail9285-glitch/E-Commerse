@@ -102,20 +102,24 @@ npm run dev
 Frontend will start on:
 - **Default URL:** `http://localhost:5173` (or `http://localhost:5174` if `5173` is already in use)
 
-To lint and create a production build:
+To lint, run unit tests, and create a production build:
 ```cmd
 cd frontend
+node --test src\services\*.test.js
 npm run lint
 npm run build
 ```
 
 ---
 
-## Phase 1, Phase 2 & Phase 3 Verification Endpoints
+## Phase 1–4 Verification Endpoints & Pages
 
 - **Customer Product Catalogue:** `http://localhost:5173/products` (root `/` redirects to `/products`)
 - **Product Details:** `http://localhost:5173/products/:id`
 - **Shopping Cart:** `http://localhost:5173/cart` *(guest cart using React Context + `localStorage` with live backend stock/price verification)*
+- **Guest Checkout:** `http://localhost:5173/checkout` *(collects customer info & shipping address, prevents empty-cart checkout, clears cart only after backend confirmation)*
+- **Order Confirmation:** `http://localhost:5173/order-confirmation/:orderNumber`
+- **Guest Order Lookup:** `http://localhost:5173/orders/lookup` *(requires both Order Number and Customer Email)*
 - **Admin Product Management (Local Dev Only):** `http://localhost:5173/admin/products`
 - **System Health Page:** `http://localhost:5173/system-status`
 - **Backend Health Endpoint:** `GET http://localhost:8080/api/health`
@@ -128,5 +132,12 @@ npm run build
   - `POST /api/products`
   - `PUT /api/products/{id}`
   - `DELETE /api/products/{id}` *(soft-deletes by setting `active=false`)*
+- **Order REST Endpoints (Phase 4):**
+  - `POST /api/orders` *(recalculates authoritative INR totals on the backend, enforces `PESSIMISTIC_WRITE` row locks in sorted product-ID order, decrements stock transactionally, persists snapshots to `orders` and `order_items`, and supports `idempotencyKey` retries)*
+  - `POST /api/orders/lookup` *(requires matching `orderNumber` and `customerEmail`)*
+  - `GET /api/orders/{orderNumber}?email=...` *(requires `email` query parameter; returns `400 Bad Request` without it)*
+  - `GET /api/orders` *(returns `403 Forbidden` by default; optional dev-only summary list requires `app.orders.dev-list-enabled=true`)*
 
-> **Security Note:** In Phase 2, `/admin/products` and product write APIs (`POST`, `PUT`, `DELETE`) are intentionally open for local development only. Authentication and `ADMIN` role-based authorization will be enforced in Phase 5 before public deployment.
+> **Security Notes:**
+> - Product admin routes (`/admin/products` and product `POST`/`PUT`/`DELETE`) remain open for local Phase 2 development only.
+> - Guest order access requires both `orderNumber` and `customerEmail`; public order listing (`GET /api/orders`) is disabled (`403`) until user authentication and role-based access control are implemented in Phase 5.

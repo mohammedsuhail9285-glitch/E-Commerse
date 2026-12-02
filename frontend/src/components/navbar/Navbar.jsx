@@ -40,6 +40,9 @@ export function Navbar() {
             <NavLink to="/products" className={navLinkClasses}>
               Products
             </NavLink>
+            <NavLink to="/orders/lookup" className={navLinkClasses}>
+              Find Order
+            </NavLink>
             <NavLink to="/admin/products" className={navLinkClasses}>
               Manage Products
             </NavLink>
@@ -131,6 +134,13 @@ export function Navbar() {
               className={navLinkClasses}
             >
               Shopping Cart ({totalItems})
+            </NavLink>
+            <NavLink
+              to="/orders/lookup"
+              onClick={() => setMobileMenuOpen(false)}
+              className={navLinkClasses}
+            >
+              Find Order
             </NavLink>
             <NavLink
               to="/admin/products"

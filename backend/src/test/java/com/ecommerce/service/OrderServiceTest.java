@@ -1,0 +1,272 @@
+package com.ecommerce.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.ecommerce.dto.CreateOrderRequest;
+import com.ecommerce.dto.OrderItemRequest;
+import com.ecommerce.dto.OrderResponse;
+import com.ecommerce.dto.ShippingAddressRequest;
+import com.ecommerce.entity.Order;
+import com.ecommerce.entity.OrderStatus;
+import com.ecommerce.entity.Product;
+import com.ecommerce.exception.BadRequestException;
+import com.ecommerce.exception.DuplicateResourceException;
+import com.ecommerce.exception.InsufficientStockException;
+import com.ecommerce.exception.ResourceNotFoundException;
+import com.ecommerce.mapper.OrderMapper;
+import com.ecommerce.repository.OrderRepository;
+import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.service.OrderService.OrderPlacementResult;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+class OrderServiceTest {
+
+    private OrderRepository orderRepository;
+    private ProductRepository productRepository;
+    private OrderNumberGenerator orderNumberGenerator;
+    private OrderService orderService;
+
+    @BeforeEach
+    void setUp() {
+        orderRepository = mock(OrderRepository.class);
+        productRepository = mock(ProductRepository.class);
+        orderNumberGenerator = mock(OrderNumberGenerator.class);
+        orderService = new OrderService(orderRepository, productRepository, orderNumberGenerator);
+    }
+
+    @Test
+    void placeOrderLocksProductsInAscendingIdOrderComputesTotalsAndPreservesSnapshots() {
+        Product p5 = product(5L, "Nike Pegasus 41", "FTW-NIK-41", "Nike", new BigDecimal("11895.00"), 10, true);
+        Product p2 = product(2L, "Keychron K2 Pro", "ELC-KEY-K2", "Keychron", new BigDecimal("8999.00"), 6, true);
+
+        // Request passes unsorted & duplicate productIds (5, 2, 5)
+        CreateOrderRequest request = new CreateOrderRequest(
+                "idem-100",
+                " Aarav Sharma ",
+                "AARAV@Example.com",
+                "+91 9876543210",
+                sampleAddress(),
+                List.of(
+                        new OrderItemRequest(5L, 1),
+                        new OrderItemRequest(2L, 2),
+                        new OrderItemRequest(5L, 1)
+                )
+        );
+
+        when(orderRepository.findByIdempotencyKey("idem-100")).thenReturn(Optional.empty());
+        when(productRepository.findAllByIdInForUpdate(List.of(2L, 5L))).thenReturn(List.of(p2, p5));
+        when(orderNumberGenerator.nextOrderNumber()).thenReturn("SHOP-2026-000001");
+        when(orderRepository.save(any(Order.class))).thenAnswer(invocation -> {
+            Order saved = invocation.getArgument(0);
+            saved.setId(11L);
+            saved.setCreatedAt(Instant.now());
+            saved.setUpdatedAt(Instant.now());
+            return saved;
+        });
+
+        OrderPlacementResult result = orderService.placeOrder(request);
+        OrderResponse response = result.order();
+
+        assertThat(result.created()).isTrue();
+        assertThat(response.orderNumber()).isEqualTo("SHOP-2026-000001");
+        assertThat(response.status()).isEqualTo(OrderStatus.PLACED);
+        assertThat(response.customerEmail()).isEqualTo("aarav@example.com");
+        assertThat(response.totalUnits()).isEqualTo(4);
+        // 2 * 8999.00 + 2 * 11895.00 = 17998.00 + 23790.00 = 41788.00
+        assertThat(response.subtotalAmount()).isEqualByComparingTo("41788.00");
+        assertThat(response.totalAmount()).isEqualByComparingTo("41788.00");
+        assertThat(p2.getStockQuantity()).isEqualTo(4);
+        assertThat(p5.getStockQuantity()).isEqualTo(8);
+
+        // Verify sorted IDs passed to pessimistic lock query
+        verify(productRepository).findAllByIdInForUpdate(List.of(2L, 5L));
+
+        // Simulate later product price/name mutation & deactivation -> historical snapshot stays unchanged
+        ArgumentCaptor<Order> orderCaptor = ArgumentCaptor.forClass(Order.class);
+        verify(orderRepository).save(orderCaptor.capture());
+        Order persisted = orderCaptor.getValue();
+        p2.setName("Keychron K2 Renamed");
+        p2.setPrice(new BigDecimal("19999.00"));
+        p2.setActive(false);
+
+        OrderResponse historical = OrderMapper.toResponse(persisted);
+        assertThat(historical.items().get(0).productName()).isEqualTo("Keychron K2 Pro");
+        assertThat(historical.items().get(0).unitPrice()).isEqualByComparingTo("8999.00");
+        assertThat(historical.totalAmount()).isEqualByComparingTo("41788.00");
+    }
+
+    @Test
+    void placeOrderRollsBackAndDoesNotPersistWhenAnyItemHasInsufficientStock() {
+        Product p1 = product(1L, "Headphones", "AUD-01", "Sony", new BigDecimal("26990.00"), 10, true);
+        Product p2 = product(2L, "Speaker", "AUD-02", "Marshall", new BigDecimal("14999.00"), 1, true);
+
+        CreateOrderRequest request = new CreateOrderRequest(
+                "idem-insufficient",
+                "Diya Nair",
+                "diya@example.com",
+                "9876543210",
+                sampleAddress(),
+                List.of(new OrderItemRequest(1L, 2), new OrderItemRequest(2L, 3))
+        );
+
+        when(orderRepository.findByIdempotencyKey("idem-insufficient")).thenReturn(Optional.empty());
+        when(productRepository.findAllByIdInForUpdate(List.of(1L, 2L))).thenReturn(List.of(p1, p2));
+        when(orderNumberGenerator.nextOrderNumber()).thenReturn("SHOP-2026-000002");
+
+        assertThatThrownBy(() -> orderService.placeOrder(request))
+                .isInstanceOf(InsufficientStockException.class)
+                .hasMessageContaining("Speaker")
+                .hasMessageContaining("Available: 1, requested: 3");
+
+        verify(orderRepository, never()).save(any());
+        verify(productRepository, never()).saveAll(anyCollection());
+    }
+
+    @Test
+    void placeOrderRejectsMissingOrInactiveProducts() {
+        CreateOrderRequest missingRequest = new CreateOrderRequest(
+                null,
+                "Diya Nair",
+                "diya@example.com",
+                "9876543210",
+                sampleAddress(),
+                List.of(new OrderItemRequest(99L, 1))
+        );
+        when(productRepository.findAllByIdInForUpdate(List.of(99L))).thenReturn(List.of());
+
+        assertThatThrownBy(() -> orderService.placeOrder(missingRequest))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessageContaining("99");
+
+        Product inactive = product(4L, "Discontinued Watch", "WRB-04", "Brand", new BigDecimal("5000.00"), 5, false);
+        CreateOrderRequest inactiveRequest = new CreateOrderRequest(
+                null,
+                "Diya Nair",
+                "diya@example.com",
+                "9876543210",
+                sampleAddress(),
+                List.of(new OrderItemRequest(4L, 1))
+        );
+        when(productRepository.findAllByIdInForUpdate(List.of(4L))).thenReturn(List.of(inactive));
+
+        assertThatThrownBy(() -> orderService.placeOrder(inactiveRequest))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("inactive");
+
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    void placeOrderReplaysExistingOrderForDuplicateIdempotencyKey() {
+        Order existing = new Order();
+        existing.setId(50L);
+        existing.setOrderNumber("SHOP-2026-000050");
+        existing.setIdempotencyKey("idem-dup-1");
+        existing.setCustomerName("Rohan Mehta");
+        existing.setCustomerEmail("rohan@example.com");
+        existing.setCustomerPhone("9876543210");
+        existing.setTotalUnits(1);
+        existing.setSubtotalAmount(new BigDecimal("14999.00"));
+        existing.setTotalAmount(new BigDecimal("14999.00"));
+        existing.setStatus(OrderStatus.PLACED);
+
+        when(orderRepository.findByIdempotencyKey("idem-dup-1")).thenReturn(Optional.of(existing));
+
+        CreateOrderRequest replayRequest = new CreateOrderRequest(
+                "idem-dup-1",
+                "Rohan Mehta",
+                "ROHAN@example.com",
+                "9876543210",
+                sampleAddress(),
+                List.of(new OrderItemRequest(1L, 1))
+        );
+
+        OrderPlacementResult result = orderService.placeOrder(replayRequest);
+        assertThat(result.created()).isFalse();
+        assertThat(result.order().orderNumber()).isEqualTo("SHOP-2026-000050");
+        verify(productRepository, never()).findAllByIdInForUpdate(anyCollection());
+
+        CreateOrderRequest differentEmailRequest = new CreateOrderRequest(
+                "idem-dup-1",
+                "Other Person",
+                "other@example.com",
+                "9876543210",
+                sampleAddress(),
+                List.of(new OrderItemRequest(1L, 1))
+        );
+        assertThatThrownBy(() -> orderService.placeOrder(differentEmailRequest))
+                .isInstanceOf(DuplicateResourceException.class);
+    }
+
+    @Test
+    void lookupGuestOrderRequiresMatchingOrderNumberAndEmail() {
+        Order saved = new Order();
+        saved.setId(1L);
+        saved.setOrderNumber("SHOP-2026-000001");
+        saved.setCustomerName("Ananya Iyer");
+        saved.setCustomerEmail("ananya@example.com");
+        saved.setCustomerPhone("9876543210");
+        saved.setTotalUnits(2);
+        saved.setSubtotalAmount(new BigDecimal("29998.00"));
+        saved.setTotalAmount(new BigDecimal("29998.00"));
+        saved.setStatus(OrderStatus.PLACED);
+
+        when(orderRepository.findByOrderNumberIgnoreCaseAndCustomerEmailIgnoreCase("SHOP-2026-000001", "ananya@example.com"))
+                .thenReturn(Optional.of(saved));
+        when(orderRepository.findByOrderNumberIgnoreCaseAndCustomerEmailIgnoreCase("SHOP-2026-000001", "wrong@example.com"))
+                .thenReturn(Optional.empty());
+
+        OrderResponse found = orderService.lookupGuestOrder(" shop-2026-000001 ", "Ananya@Example.com ");
+        assertThat(found.orderNumber()).isEqualTo("SHOP-2026-000001");
+
+        assertThatThrownBy(() -> orderService.lookupGuestOrder("SHOP-2026-000001", "wrong@example.com"))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    private static ShippingAddressRequest sampleAddress() {
+        return new ShippingAddressRequest(
+                "42 MG Road",
+                "Indiranagar",
+                "Bengaluru",
+                "Karnataka",
+                "560038",
+                "India"
+        );
+    }
+
+    private static Product product(
+            Long id,
+            String name,
+            String sku,
+            String brand,
+            BigDecimal price,
+            int stock,
+            boolean active
+    ) {
+        Product p = new Product();
+        p.setId(id);
+        p.setName(name);
+        p.setDescription("Description");
+        p.setPrice(price);
+        p.setCategory("General");
+        p.setBrand(brand);
+        p.setSku(sku);
+        p.setImageUrl("https://example.com/" + id + ".jpg");
+        p.setStockQuantity(stock);
+        p.setActive(active);
+        return p;
+    }
+}
