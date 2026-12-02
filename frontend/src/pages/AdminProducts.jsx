@@ -1,0 +1,483 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  createProduct,
+  deactivateProduct,
+  extractApiError,
+  getCategories,
+  getProducts,
+  updateProduct,
+} from '../services/productService';
+import { formatINR } from '../utils/formatCurrency';
+import ProductImage from '../components/product/ProductImage';
+import SearchBar from '../components/product/SearchBar';
+import Loading from '../components/common/Loading';
+import EmptyState from '../components/common/EmptyState';
+import AlertBanner from '../components/common/AlertBanner';
+import ConfirmDialog from '../components/common/ConfirmDialog';
+import ProductFormModal from '../components/admin/ProductFormModal';
+
+export function AdminProducts() {
+  const [productsPage, setProductsPage] = useState({
+    content: [],
+    page: 0,
+    size: 15,
+    totalElements: 0,
+    totalPages: 0,
+    first: true,
+    last: true,
+  });
+  const [categories, setCategories] = useState([]);
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [page, setPage] = useState(0);
+
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState('');
+  const [feedback, setFeedback] = useState({ variant: 'success', message: '' });
+
+  // Add / Edit modal state
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [formValidationErrors, setFormValidationErrors] = useState({});
+
+  // Confirm deactivation dialog state
+  const [deactivateTarget, setDeactivateTarget] = useState(null);
+  const [deactivating, setDeactivating] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const loadCategories = useCallback(async () => {
+    try {
+      const data = await getCategories(true);
+      setCategories(Array.isArray(data) ? data : []);
+    } catch {
+      // Handled gracefully if main product load also catches server availability
+    }
+  }, []);
+
+  const loadProducts = useCallback(async () => {
+    setLoading(true);
+    setListError('');
+    try {
+      const activeParam =
+        statusFilter === 'ACTIVE' ? true : statusFilter === 'INACTIVE' ? false : undefined;
+      const data = await getProducts({
+        search: debouncedSearch,
+        category: categoryFilter,
+        active: activeParam,
+        includeInactive: true,
+        sortBy: 'updatedAt',
+        sortDir: 'desc',
+        page,
+        size: 15,
+      });
+      setProductsPage(data);
+    } catch (err) {
+      const parsed = extractApiError(err, 'Failed to load products from backend.');
+      setListError(parsed.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [debouncedSearch, categoryFilter, statusFilter, page]);
+
+  useEffect(() => {
+    loadCategories();
+  }, [loadCategories]);
+
+  useEffect(() => {
+    loadProducts();
+  }, [loadProducts]);
+
+  const openAddModal = () => {
+    setEditingProduct(null);
+    setFormError('');
+    setFormValidationErrors({});
+    setModalOpen(true);
+  };
+
+  const openEditModal = (product) => {
+    setEditingProduct(product);
+    setFormError('');
+    setFormValidationErrors({});
+    setModalOpen(true);
+  };
+
+  const handleFormSubmit = async (payload) => {
+    setSubmitting(true);
+    setFormError('');
+    setFormValidationErrors({});
+    try {
+      if (editingProduct) {
+        const updated = await updateProduct(editingProduct.id, payload);
+        setFeedback({
+          variant: 'success',
+          message: `Updated "${updated.name}" (${updated.sku}) successfully.`,
+        });
+      } else {
+        const created = await createProduct(payload);
+        setFeedback({
+          variant: 'success',
+          message: `Created "${created.name}" (${created.sku}) successfully.`,
+        });
+      }
+      setModalOpen(false);
+      await Promise.all([loadProducts(), loadCategories()]);
+    } catch (err) {
+      const parsed = extractApiError(err, 'Unable to save product.');
+      setFormError(parsed.message);
+      setFormValidationErrors(parsed.validationErrors);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmDeactivate = async () => {
+    if (!deactivateTarget) return;
+    setDeactivating(true);
+    try {
+      const deactivated = await deactivateProduct(deactivateTarget.id);
+      setFeedback({
+        variant: 'success',
+        message: `"${deactivated.name}" (${deactivated.sku}) has been deactivated and hidden from the customer catalogue.`,
+      });
+      setDeactivateTarget(null);
+      await Promise.all([loadProducts(), loadCategories()]);
+    } catch (err) {
+      const parsed = extractApiError(err, 'Unable to deactivate product.');
+      setFeedback({ variant: 'error', message: parsed.message });
+      setDeactivateTarget(null);
+    } finally {
+      setDeactivating(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 border-b border-slate-200 pb-6 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            Product Management
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Create, update, and manage catalogue inventory and product visibility.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={openAddModal}
+          className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2"
+        >
+          <Plus className="h-4 w-4" />
+          Add Product
+        </button>
+      </div>
+
+      <AlertBanner
+        variant="info"
+        message="Local Development Notice: This interface and its write APIs are open for Phase 2 local development only. Spring Security authentication and ADMIN role authorization will be enforced in Phase 5 before public deployment."
+      />
+
+      {feedback.message && (
+        <AlertBanner
+          variant={feedback.variant}
+          message={feedback.message}
+          onDismiss={() => setFeedback({ variant: 'success', message: '' })}
+        />
+      )}
+
+      {listError && (
+        <AlertBanner
+          variant="error"
+          message={listError}
+          action={
+            <button
+              type="button"
+              onClick={loadProducts}
+              className="rounded-md bg-rose-100 px-3 py-1 text-xs font-semibold text-rose-800 transition hover:bg-rose-200"
+            >
+              Retry
+            </button>
+          }
+        />
+      )}
+
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between">
+        <SearchBar
+          value={searchInput}
+          onChange={setSearchInput}
+          onSubmit={(val) => {
+            setDebouncedSearch(val.trim());
+            setPage(0);
+          }}
+          className="w-full lg:max-w-md"
+        />
+
+        <div className="flex flex-wrap items-center gap-3">
+          <select
+            aria-label="Filter by category"
+            value={categoryFilter}
+            onChange={(event) => {
+              setCategoryFilter(event.target.value);
+              setPage(0);
+            }}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none"
+          >
+            <option value="ALL">All Categories</option>
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by product status"
+            value={statusFilter}
+            onChange={(event) => {
+              setStatusFilter(event.target.value);
+              setPage(0);
+            }}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="ACTIVE">Active Only</option>
+            <option value="INACTIVE">Inactive Only</option>
+          </select>
+        </div>
+      </div>
+
+      {loading ? (
+        <Loading label="Loading product inventory..." />
+      ) : productsPage.content.length === 0 ? (
+        <EmptyState
+          title="No products match your criteria"
+          description="Add a new product or adjust your search and status filters."
+          actionLabel="Add Product"
+          onAction={openAddModal}
+        />
+      ) : (
+        <>
+          {/* Desktop table view */}
+          <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm md:block">
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3.5">Product</th>
+                    <th className="px-4 py-3.5">SKU</th>
+                    <th className="px-4 py-3.5">Category</th>
+                    <th className="px-4 py-3.5">Price</th>
+                    <th className="px-4 py-3.5">Stock</th>
+                    <th className="px-4 py-3.5">Status</th>
+                    <th className="px-4 py-3.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {productsPage.content.map((product) => (
+                    <tr key={product.id} className="transition hover:bg-slate-50/70">
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+                            <ProductImage
+                              src={product.imageUrl}
+                              alt={product.name}
+                              iconSize="h-4 w-4"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="max-w-xs truncate font-semibold text-slate-900">
+                              {product.name}
+                            </div>
+                            <div className="text-xs text-slate-500">{product.brand}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 font-mono text-xs text-slate-600">
+                        {product.sku}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-slate-700">
+                        {product.category}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 font-semibold text-slate-900">
+                        {formatINR(product.price)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-slate-700">
+                        {product.stockQuantity}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5">
+                        {product.active ? (
+                          <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+                            Active
+                          </span>
+                        ) : (
+                          <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 ring-1 ring-inset ring-slate-500/20">
+                            Inactive
+                          </span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right">
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(product)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!product.active}
+                            onClick={() => setDeactivateTarget(product)}
+                            title={
+                              product.active
+                                ? 'Deactivate product'
+                                : 'Product is already inactive'
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400 disabled:hover:bg-white"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Deactivate
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Mobile card view */}
+          <div className="space-y-3 md:hidden">
+            {productsPage.content.map((product) => (
+              <div
+                key={product.id}
+                className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+                    <ProductImage src={product.imageUrl} alt={product.name} iconSize="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="truncate font-semibold text-slate-900">{product.name}</h3>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          product.active
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {product.active ? 'Active' : 'Inactive'}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {product.brand} &bull; {product.category}
+                    </p>
+                    <p className="mt-1 font-mono text-xs text-slate-500">SKU: {product.sku}</p>
+                    <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
+                      <div className="text-sm font-bold text-slate-900">
+                        {formatINR(product.price)}{' '}
+                        <span className="font-normal text-xs text-slate-500">
+                          (Stock: {product.stockQuantity})
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(product)}
+                          className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!product.active}
+                          onClick={() => setDeactivateTarget(product)}
+                          className="rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-600 disabled:border-slate-200 disabled:text-slate-400"
+                        >
+                          Deactivate
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {productsPage.totalPages > 1 && (
+            <nav
+              aria-label="Admin product pagination"
+              className="flex items-center justify-between border-t border-slate-200 pt-4"
+            >
+              <p className="text-sm text-slate-600">
+                Page <span className="font-semibold text-slate-900">{productsPage.page + 1}</span> of{' '}
+                <span className="font-semibold text-slate-900">{productsPage.totalPages}</span>
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={productsPage.first}
+                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 disabled:opacity-50"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={productsPage.last}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 disabled:opacity-50"
+                >
+                  Next
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </nav>
+          )}
+        </>
+      )}
+
+      <ProductFormModal
+        open={modalOpen}
+        product={editingProduct}
+        submitting={submitting}
+        serverError={formError}
+        serverValidationErrors={formValidationErrors}
+        onClose={() => !submitting && setModalOpen(false)}
+        onSubmit={handleFormSubmit}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deactivateTarget)}
+        title="Deactivate Product"
+        message={
+          deactivateTarget
+            ? `Are you sure you want to deactivate "${deactivateTarget.name}" (${deactivateTarget.sku})? It will no longer appear in the customer catalogue, but existing data will be preserved.`
+            : ''
+        }
+        confirmLabel="Deactivate Product"
+        loading={deactivating}
+        onConfirm={handleConfirmDeactivate}
+        onCancel={() => !deactivating && setDeactivateTarget(null)}
+      />
+    </div>
+  );
+}
+
+export default AdminProducts;

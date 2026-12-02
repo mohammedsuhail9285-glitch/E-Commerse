@@ -1,0 +1,35 @@
+import { Link, Outlet } from 'react-router-dom';
+import Navbar from '../components/navbar/Navbar';
+
+export function MainLayout() {
+  return (
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+      <Navbar />
+
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
+        <Outlet />
+      </main>
+
+      <footer className="border-t border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:px-6 lg:px-8">
+          <p>
+            ShopSphere &mdash; Full-Stack E-Commerce Platform (All prices in INR ₹)
+          </p>
+          <div className="flex items-center gap-5">
+            <Link to="/products" className="transition hover:text-slate-900">
+              Catalogue
+            </Link>
+            <Link to="/admin/products" className="transition hover:text-slate-900">
+              Product Management
+            </Link>
+            <Link to="/system-status" className="transition hover:text-slate-900">
+              System Health
+            </Link>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+export default MainLayout;

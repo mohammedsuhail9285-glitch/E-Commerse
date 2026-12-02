@@ -1,0 +1,201 @@
+package com.ecommerce.controller;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.ecommerce.dto.PagedResponse;
+import com.ecommerce.dto.ProductResponse;
+import com.ecommerce.exception.DuplicateResourceException;
+import com.ecommerce.exception.ResourceNotFoundException;
+import com.ecommerce.service.ProductService;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+@WebMvcTest(ProductController.class)
+class ProductControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private ProductService productService;
+
+    @Test
+    void getProductsReturnsPagedProducts() throws Exception {
+        ProductResponse product = sampleResponse(1L, "Sony Headphones", "AUD-01", true);
+        PagedResponse<ProductResponse> page = new PagedResponse<>(
+                List.of(product), 0, 12, 1L, 1, true, true
+        );
+        when(productService.getProducts(any(), any(), any(), anyBoolean(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(page);
+
+        mockMvc.perform(get("/api/products"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].id").value(1))
+                .andExpect(jsonPath("$.content[0].name").value("Sony Headphones"))
+                .andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
+    void getCategoriesReturnsListOfCategories() throws Exception {
+        when(productService.getCategories(false)).thenReturn(List.of("Audio", "Electronics"));
+
+        mockMvc.perform(get("/api/products/categories"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0]").value("Audio"))
+                .andExpect(jsonPath("$[1]").value("Electronics"));
+    }
+
+    @Test
+    void getProductByIdReturns404WhenNotFound() throws Exception {
+        when(productService.getProductById(99L, false))
+                .thenThrow(new ResourceNotFoundException("Product not found with id: 99"));
+
+        mockMvc.perform(get("/api/products/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.message").value("Product not found with id: 99"));
+    }
+
+    @Test
+    void createProductReturns201WhenValid() throws Exception {
+        ProductResponse created = sampleResponse(2L, "Mechanical Keyboard", "ELC-02", true);
+        when(productService.createProduct(any())).thenReturn(created);
+
+        String payload = """
+                {
+                  "name": "Mechanical Keyboard",
+                  "description": "Wireless 75% keyboard",
+                  "price": 8999.00,
+                  "category": "Electronics",
+                  "brand": "Keychron",
+                  "sku": "ELC-02",
+                  "imageUrl": "https://example.com/keyboard.jpg",
+                  "stockQuantity": 12
+                }
+                """;
+
+        mockMvc.perform(post("/api/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(2))
+                .andExpect(jsonPath("$.sku").value("ELC-02"));
+    }
+
+    @Test
+    void createProductReturns400OnValidationErrors() throws Exception {
+        String invalidPayload = """
+                {
+                  "name": "",
+                  "description": "Desc",
+                  "price": -50,
+                  "category": "Electronics",
+                  "brand": "",
+                  "sku": "",
+                  "stockQuantity": -1
+                }
+                """;
+
+        mockMvc.perform(post("/api/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidPayload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.validationErrors.name").exists())
+                .andExpect(jsonPath("$.validationErrors.price").exists())
+                .andExpect(jsonPath("$.validationErrors.stockQuantity").exists());
+    }
+
+    @Test
+    void createProductReturns409OnDuplicateSku() throws Exception {
+        when(productService.createProduct(any()))
+                .thenThrow(new DuplicateResourceException("A product with SKU 'ELC-02' already exists."));
+
+        String payload = """
+                {
+                  "name": "Mechanical Keyboard",
+                  "description": "Wireless 75% keyboard",
+                  "price": 8999.00,
+                  "category": "Electronics",
+                  "brand": "Keychron",
+                  "sku": "ELC-02",
+                  "stockQuantity": 12
+                }
+                """;
+
+        mockMvc.perform(post("/api/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
+    }
+
+    @Test
+    void updateProductReturns200WhenValid() throws Exception {
+        ProductResponse updated = sampleResponse(2L, "Keyboard Pro", "ELC-02", true);
+        when(productService.updateProduct(eq(2L), any())).thenReturn(updated);
+
+        String payload = """
+                {
+                  "name": "Keyboard Pro",
+                  "description": "Updated keyboard",
+                  "price": 9499.00,
+                  "category": "Electronics",
+                  "brand": "Keychron",
+                  "sku": "ELC-02",
+                  "stockQuantity": 10,
+                  "active": true
+                }
+                """;
+
+        mockMvc.perform(put("/api/products/2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Keyboard Pro"));
+    }
+
+    @Test
+    void deleteProductDeactivatesAndReturnsInactiveProduct() throws Exception {
+        ProductResponse deactivated = sampleResponse(2L, "Keyboard Pro", "ELC-02", false);
+        when(productService.deactivateProduct(2L)).thenReturn(deactivated);
+
+        mockMvc.perform(delete("/api/products/2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(false));
+    }
+
+    private static ProductResponse sampleResponse(Long id, String name, String sku, boolean active) {
+        return new ProductResponse(
+                id,
+                name,
+                "Detailed product description",
+                new BigDecimal("8999.00"),
+                "Electronics",
+                "BrandX",
+                sku,
+                "https://example.com/item.jpg",
+                12,
+                active,
+                Instant.parse("2026-12-02T10:00:00Z"),
+                Instant.parse("2026-12-02T10:00:00Z")
+        );
+    }
+}

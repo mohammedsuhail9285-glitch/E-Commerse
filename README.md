@@ -111,10 +111,21 @@ npm run build
 
 ---
 
-## Phase 1 Verification Endpoints
+## Phase 1 & Phase 2 Verification Endpoints
 
-- **Frontend Status Dashboard:** `http://localhost:5173` (or `5174` if `5173` is occupied)
+- **Customer Product Catalogue:** `http://localhost:5173/products` (root `/` redirects to `/products`)
+- **Product Details:** `http://localhost:5173/products/:id`
+- **Admin Product Management (Local Dev Only):** `http://localhost:5173/admin/products`
+- **System Health Page:** `http://localhost:5173/system-status`
 - **Backend Health Endpoint:** `GET http://localhost:8080/api/health`
   - Executes `SELECT 1, current_database()` against PostgreSQL via the configured `DataSource`.
   - Returns `"status": "UP"` with `"database.databaseProduct": "PostgreSQL"`, `"database.databaseName": "ecommerce_db"`, and sanitized JDBC URL (`jdbc:postgresql://localhost:5432/ecommerce_db`).
-  - Returns `"status": "DEGRADED"` with `"database.status": "DOWN"` and masked error details if PostgreSQL is unreachable or authentication fails.
+- **Product REST Endpoints:**
+  - `GET /api/products` (supports `search`, `category`, `active`, `includeInactive`, `sortBy`, `sortDir`, `page`, `size`)
+  - `GET /api/products/{id}`
+  - `GET /api/products/categories`
+  - `POST /api/products`
+  - `PUT /api/products/{id}`
+  - `DELETE /api/products/{id}` *(soft-deletes by setting `active=false`)*
+
+> **Security Note:** In Phase 2, `/admin/products` and product write APIs (`POST`, `PUT`, `DELETE`) are intentionally open for local development only. Authentication and `ADMIN` role-based authorization will be enforced in Phase 5 before public deployment.
