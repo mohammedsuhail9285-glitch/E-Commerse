@@ -1,9 +1,10 @@
 package com.ecommerce.entity;
 
 /**
- * Extensible lifecycle status values for customer orders.
+ * Lifecycle status values for customer orders.
  */
 public enum OrderStatus {
+    PENDING_PAYMENT,
     PLACED,
     CONFIRMED,
     PROCESSING,

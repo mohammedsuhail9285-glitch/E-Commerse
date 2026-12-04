@@ -39,14 +39,23 @@ Create `backend\.env` from `backend\.env.example`:
 cd backend
 copy .env.example .env
 ```
-Update `DB_PASSWORD` in `backend\.env`:
+Update `DB_PASSWORD` and security settings in `backend\.env`:
 ```env
 SERVER_PORT=8080
 DB_URL=jdbc:postgresql://localhost:5432/ecommerce_db
 DB_USERNAME=postgres
 DB_PASSWORD=YOUR_LOCAL_POSTGRES_PASSWORD
 CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174
+JWT_SECRET=REPLACE_WITH_AT_LEAST_32_CHAR_RANDOM_JWT_SECRET
+# Optional initial ADMIN bootstrap (environment-only):
+# ADMIN_BOOTSTRAP_EMAIL=admin@shopsphere.local
+# ADMIN_BOOTSTRAP_PASSWORD=ReplaceWithStrongAdminPassword123
+# Razorpay Test Mode credentials (never expose Key Secret in frontend or commit to Git):
+RAZORPAY_KEY_ID=rzp_test_your_key_id
+RAZORPAY_KEY_SECRET=your_razorpay_test_key_secret
+RAZORPAY_WEBHOOK_SECRET=your_razorpay_webhook_secret
 ```
+*(If `JWT_SECRET` is omitted locally, `JwtService` generates an ephemeral in-memory 256-bit HS256 signing key per startup; set a persistent `JWT_SECRET` in `backend\.env` so login sessions survive restarts.)*
 
 ### Frontend (`frontend\.env`)
 Create `frontend\.env` from `frontend\.env.example`:
@@ -112,32 +121,46 @@ npm run build
 
 ---
 
-## Phase 1–4 Verification Endpoints & Pages
+## Phase 1–6A Verification Endpoints & Pages
 
 - **Customer Product Catalogue:** `http://localhost:5173/products` (root `/` redirects to `/products`)
 - **Product Details:** `http://localhost:5173/products/:id`
 - **Shopping Cart:** `http://localhost:5173/cart` *(guest cart using React Context + `localStorage` with live backend stock/price verification)*
-- **Guest Checkout:** `http://localhost:5173/checkout` *(collects customer info & shipping address, prevents empty-cart checkout, clears cart only after backend confirmation)*
-- **Order Confirmation:** `http://localhost:5173/order-confirmation/:orderNumber`
-- **Guest Order Lookup:** `http://localhost:5173/orders/lookup` *(requires both Order Number and Customer Email)*
-- **Admin Product Management (Local Dev Only):** `http://localhost:5173/admin/products`
+- **Checkout — Cash on Delivery (COD) & Razorpay:** `http://localhost:5173/checkout`
+  - **Cash on Delivery (Phase 6A — Default, no gateway credentials required):** Places an order immediately via `POST /api/orders` with `paymentMethod = COD`, `status = PLACED`, and `paymentStatus = UNPAID`, deducts stock once under pessimistic row locks, writes a `CASH_ON_DELIVERY` / `UNPAID` ledger row in `payments`, supports idempotency keys, and clears the cart after server confirmation.
+  - **Online Payment via Razorpay Test Mode (Phase 6):** Creates a `PENDING_PAYMENT` order, calculates paise authoritatively on the backend, opens Razorpay Checkout, verifies signature server-side, clears cart only after verified capture, and supports safe retry or reservation cancellation.
+- **Order Confirmation & Guest Lookup:** `http://localhost:5173/order-confirmation/:orderNumber` and `http://localhost:5173/orders/lookup` *(displays Payment Method `COD`/`Razorpay`, Payment Status `UNPAID`/`PAID`, and Order Status)*
+- **Authentication & Customer Account:**
+  - `http://localhost:5173/login` *(Sign In)*
+  - `http://localhost:5173/register` *(Register new `CUSTOMER` account)*
+  - `http://localhost:5173/account` *(Protected route — customer profile & personal order history with payment method and status)*
+- **Admin Product Management:** `http://localhost:5173/admin/products` *(Protected route — `ADMIN` role required)*
 - **System Health Page:** `http://localhost:5173/system-status`
 - **Backend Health Endpoint:** `GET http://localhost:8080/api/health`
   - Executes `SELECT 1, current_database()` against PostgreSQL via the configured `DataSource`.
-  - Returns `"status": "UP"` with `"database.databaseProduct": "PostgreSQL"`, `"database.databaseName": "ecommerce_db"`, and sanitized JDBC URL (`jdbc:postgresql://localhost:5432/ecommerce_db`).
+- **Authentication REST Endpoints (Phase 5):**
+  - `POST /api/auth/register` *(creates a `CUSTOMER` user with BCrypt password hashing and issues an `HttpOnly`, `SameSite=Lax` JWT cookie `shopsphere_auth`; rejects duplicate emails with `409 Conflict`)*
+  - `POST /api/auth/login` *(verifies email + BCrypt password and sets the `HttpOnly` JWT session cookie)*
+  - `POST /api/auth/logout` *(clears `shopsphere_auth` cookie and revokes token JTI)*
+  - `GET /api/auth/me` *(authenticated — returns current user profile without password hash)*
 - **Product REST Endpoints:**
-  - `GET /api/products` (supports `search`, `category`, `active`, `includeInactive`, `sortBy`, `sortDir`, `page`, `size`)
-  - `GET /api/products/{id}`
-  - `GET /api/products/categories`
-  - `POST /api/products`
-  - `PUT /api/products/{id}`
-  - `DELETE /api/products/{id}` *(soft-deletes by setting `active=false`)*
-- **Order REST Endpoints (Phase 4):**
-  - `POST /api/orders` *(recalculates authoritative INR totals on the backend, enforces `PESSIMISTIC_WRITE` row locks in sorted product-ID order, decrements stock transactionally, persists snapshots to `orders` and `order_items`, and supports `idempotencyKey` retries)*
-  - `POST /api/orders/lookup` *(requires matching `orderNumber` and `customerEmail`)*
-  - `GET /api/orders/{orderNumber}?email=...` *(requires `email` query parameter; returns `400 Bad Request` without it)*
-  - `GET /api/orders` *(returns `403 Forbidden` by default; optional dev-only summary list requires `app.orders.dev-list-enabled=true`)*
+  - Public read: `GET /api/products`, `GET /api/products/{id}`, `GET /api/products/categories` *(inactive product views require `ADMIN`)*
+  - Admin-only writes: `POST /api/products`, `PUT /api/products/{id}`, `DELETE /api/products/{id}`
+- **Order REST Endpoints (Phase 4 + Phase 5 + Phase 6A):**
+  - `POST /api/orders` *(Cash on Delivery checkout — public guest checkout OR linked automatically to signed-in `users.id`; sets `paymentMethod=COD`, `paymentStatus=UNPAID`, `status=PLACED`, deducts stock once, records a `CASH_ON_DELIVERY` ledger row, and rejects `paymentMethod=RAZORPAY` which must use `/api/payments/create-order`)*
+  - `POST /api/orders/lookup` *(verified guest lookup requiring `orderNumber` + `customerEmail`)*
+  - `GET /api/orders/my-orders` & `GET /api/orders/my-orders/{orderNumber}` *(authenticated customer's own orders; prevents cross-customer access with `403`)*
+  - `GET /api/orders/{orderNumber}` *(allows authenticated owner/`ADMIN`, or verified guest with `?email=...`)*
+  - `GET /api/orders` *(`ADMIN` role only)*
+- **Razorpay Payment REST Endpoints (Phase 6):**
+  - `POST /api/payments/create-order` *(reserves inventory once under `PENDING_PAYMENT`, computes INR paise authoritatively from PostgreSQL, calls Razorpay Orders API, and returns public `keyId` + `razorpayOrderId`; supports safe retries via `existingOrderNumber` without double stock decrement)*
+  - `POST /api/payments/verify` *(verifies HMAC-SHA256 payment signature server-side, marks payment `PAID` + order `CONFIRMED` idempotently, and prevents cross-order/cross-customer tampering)*
+  - `POST /api/payments/failure` *(records failed or user-dismissed checkout attempts without marking orders paid)*
+  - `POST /api/payments/orders/{orderNumber}/cancel` *(explicitly cancels an unpaid `PENDING_PAYMENT` order and restores reserved inventory once)*
+  - `POST /api/payments/webhook` *(cryptographically verifies `X-Razorpay-Signature` with `RAZORPAY_WEBHOOK_SECRET` and handles `payment.captured`, `order.paid`, and `payment.failed` idempotently)*
 
 > **Security Notes:**
-> - Product admin routes (`/admin/products` and product `POST`/`PUT`/`DELETE`) remain open for local Phase 2 development only.
-> - Guest order access requires both `orderNumber` and `customerEmail`; public order listing (`GET /api/orders`) is disabled (`403`) until user authentication and role-based access control are implemented in Phase 5.
+> - Self-registration (`POST /api/auth/register`) always assigns `Role.CUSTOMER`; client-supplied roles are ignored.
+> - Passwords are hashed with BCrypt; JWTs are signed with HS256 and stored in an `HttpOnly`, `SameSite=Lax` cookie (with `Bearer` fallback) rather than browser `localStorage`.
+> - Admin endpoints and `/admin/products` enforce `ROLE_ADMIN` both in Spring Security and React Router guards.
+> - `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` stay strictly on the backend (`backend/.env`); payment amounts are never trusted from the frontend.

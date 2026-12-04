@@ -50,6 +50,8 @@ public final class OrderMapper {
                 order.getId(),
                 order.getOrderNumber(),
                 order.getStatus(),
+                order.getPaymentMethod(),
+                order.getPaymentStatus(),
                 order.getCustomerName(),
                 order.getCustomerEmail(),
                 order.getCustomerPhone(),
@@ -58,6 +60,8 @@ public final class OrderMapper {
                 order.getSubtotalAmount(),
                 order.getTotalAmount(),
                 itemResponses,
+                order.getPaidAt(),
+                order.getPaymentExpiresAt(),
                 order.getCreatedAt(),
                 order.getUpdatedAt()
         );
@@ -82,6 +86,8 @@ public final class OrderMapper {
                 order.getId(),
                 order.getOrderNumber(),
                 order.getStatus(),
+                order.getPaymentMethod(),
+                order.getPaymentStatus(),
                 order.getTotalUnits(),
                 order.getTotalAmount(),
                 order.getCreatedAt()

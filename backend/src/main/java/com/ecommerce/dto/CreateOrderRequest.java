@@ -1,5 +1,6 @@
 package com.ecommerce.dto;
 
+import com.ecommerce.entity.PaymentMethod;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -10,7 +11,7 @@ import jakarta.validation.constraints.Size;
 import java.util.List;
 
 /**
- * Guest checkout request payload. Prices and totals are always computed authoritatively
+ * Checkout request payload. Prices and totals are always computed authoritatively
  * on the server from live PostgreSQL product records.
  */
 public record CreateOrderRequest(
@@ -39,6 +40,18 @@ public record CreateOrderRequest(
 
         @NotEmpty(message = "Order must contain at least one item")
         @Valid
-        List<OrderItemRequest> items
+        List<OrderItemRequest> items,
+
+        PaymentMethod paymentMethod
 ) {
+    public CreateOrderRequest(
+            String idempotencyKey,
+            String customerName,
+            String customerEmail,
+            String customerPhone,
+            ShippingAddressRequest shippingAddress,
+            List<OrderItemRequest> items
+    ) {
+        this(idempotencyKey, customerName, customerEmail, customerPhone, shippingAddress, items, null);
+    }
 }

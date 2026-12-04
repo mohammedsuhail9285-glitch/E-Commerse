@@ -1,8 +1,11 @@
 import { Link, Outlet } from 'react-router-dom';
 import Navbar from '../components/navbar/Navbar';
 import CartNotification from '../components/cart/CartNotification';
+import { useAuth } from '../hooks/useAuth';
 
 export function MainLayout() {
+  const { isAuthenticated, isAdmin } = useAuth();
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
       <Navbar />
@@ -27,9 +30,14 @@ export function MainLayout() {
             <Link to="/orders/lookup" className="transition hover:text-slate-900">
               Find Order
             </Link>
-            <Link to="/admin/products" className="transition hover:text-slate-900">
-              Product Management
+            <Link to={isAuthenticated ? '/account' : '/login'} className="transition hover:text-slate-900">
+              {isAuthenticated ? 'My Account' : 'Sign In'}
             </Link>
+            {isAdmin && (
+              <Link to="/admin/products" className="transition hover:text-slate-900">
+                Product Management
+              </Link>
+            )}
             <Link to="/system-status" className="transition hover:text-slate-900">
               System Health
             </Link>

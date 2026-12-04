@@ -25,3 +25,20 @@ server:
 app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174}
+  security:
+    jwt:
+      secret: ${JWT_SECRET:}
+      expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+      cookie-name: ${JWT_COOKIE_NAME:shopsphere_auth}
+      cookie-secure: ${JWT_COOKIE_SECURE:false}
+    bootstrap-admin:
+      email: ${ADMIN_BOOTSTRAP_EMAIL:}
+      password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+      full-name: ${ADMIN_BOOTSTRAP_NAME:ShopSphere Administrator}
+  payments:
+    expiration-minutes: ${PAYMENT_RESERVATION_MINUTES:15}
+    expiration-job-enabled: ${PAYMENT_EXPIRATION_JOB_ENABLED:true}
+    razorpay:
+      key-id: ${RAZORPAY_KEY_ID:}
+      key-secret: ${RAZORPAY_KEY_SECRET:}
+      webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}

@@ -7,16 +7,25 @@ import com.ecommerce.dto.OrderSummaryResponse;
 import com.ecommerce.entity.Order;
 import com.ecommerce.entity.OrderItem;
 import com.ecommerce.entity.OrderStatus;
+import com.ecommerce.entity.Payment;
+import com.ecommerce.entity.PaymentMethod;
+import com.ecommerce.entity.PaymentStatus;
 import com.ecommerce.entity.Product;
+import com.ecommerce.entity.Role;
+import com.ecommerce.entity.User;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.DuplicateResourceException;
+import com.ecommerce.exception.ForbiddenOperationException;
 import com.ecommerce.exception.InsufficientStockException;
 import com.ecommerce.exception.ResourceNotFoundException;
 import com.ecommerce.mapper.OrderMapper;
 import com.ecommerce.repository.OrderRepository;
+import com.ecommerce.repository.PaymentRepository;
 import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.security.ShopSphereUserDetails;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -37,15 +46,18 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrderService {
 
     private final OrderRepository orderRepository;
+    private final PaymentRepository paymentRepository;
     private final ProductRepository productRepository;
     private final OrderNumberGenerator orderNumberGenerator;
 
     public OrderService(
             OrderRepository orderRepository,
+            PaymentRepository paymentRepository,
             ProductRepository productRepository,
             OrderNumberGenerator orderNumberGenerator
     ) {
         this.orderRepository = orderRepository;
+        this.paymentRepository = paymentRepository;
         this.productRepository = productRepository;
         this.orderNumberGenerator = orderNumberGenerator;
     }
@@ -56,12 +68,22 @@ public class OrderService {
     public record OrderPlacementResult(OrderResponse order, boolean created) {
     }
 
+    @Transactional
+    public OrderPlacementResult placeOrder(CreateOrderRequest request) {
+        return placeOrder(request, null);
+    }
+
     /**
      * Validates stock with pessimistic row locks, recalculates authoritative INR prices from
      * PostgreSQL, decrements stock, and persists the order + item snapshots atomically.
+     * When a customer is logged in, links the order to their account.
      */
     @Transactional
-    public OrderPlacementResult placeOrder(CreateOrderRequest request) {
+    public OrderPlacementResult placeOrder(CreateOrderRequest request, User authenticatedUser) {
+        if (request.paymentMethod() == PaymentMethod.RAZORPAY) {
+            throw new BadRequestException("Razorpay orders must be created via /api/payments/create-order.");
+        }
+
         String normalizedEmail = request.customerEmail().trim().toLowerCase(Locale.ROOT);
         String idempotencyKey = normalizeOptionalKey(request.idempotencyKey());
 
@@ -69,14 +91,82 @@ public class OrderService {
             Optional<Order> existing = orderRepository.findByIdempotencyKey(idempotencyKey);
             if (existing.isPresent()) {
                 Order existingOrder = existing.get();
-                if (!existingOrder.getCustomerEmail().equalsIgnoreCase(normalizedEmail)) {
-                    throw new DuplicateResourceException(
-                            "Idempotency key has already been used for a different order."
+                validateIdempotencyOwnership(existingOrder, normalizedEmail, authenticatedUser);
+                if (existingOrder.getPaymentMethod() == PaymentMethod.RAZORPAY) {
+                    throw new BadRequestException(
+                            "This idempotency key belongs to an online Razorpay order. Complete payment via /api/payments/create-order."
                     );
                 }
                 return new OrderPlacementResult(OrderMapper.toResponse(existingOrder), false);
             }
         }
+
+        Order savedOrder = createLockedOrderEntity(
+                request,
+                authenticatedUser,
+                OrderStatus.PLACED,
+                PaymentStatus.UNPAID,
+                PaymentMethod.COD,
+                null
+        );
+
+        Payment codPayment = new Payment();
+        codPayment.setOrder(savedOrder);
+        codPayment.setProvider("CASH_ON_DELIVERY");
+        codPayment.setPaymentMethod(PaymentMethod.COD);
+        codPayment.setAmountInr(savedOrder.getTotalAmount());
+        codPayment.setAmountPaise(savedOrder.getTotalAmount().multiply(BigDecimal.valueOf(100)).longValueExact());
+        codPayment.setCurrency("INR");
+        codPayment.setStatus(PaymentStatus.UNPAID);
+        paymentRepository.save(codPayment);
+
+        return new OrderPlacementResult(OrderMapper.toResponse(savedOrder), true);
+    }
+
+    /**
+     * Creates a new order in PENDING_PAYMENT state while reserving inventory once under pessimistic locks.
+     */
+    @Transactional
+    public Order createPendingPaymentOrder(
+            CreateOrderRequest request,
+            User authenticatedUser,
+            Instant paymentExpiresAt
+    ) {
+        return createLockedOrderEntity(
+                request,
+                authenticatedUser,
+                OrderStatus.PENDING_PAYMENT,
+                PaymentStatus.PENDING,
+                PaymentMethod.RAZORPAY,
+                paymentExpiresAt
+        );
+    }
+
+    public void validateIdempotencyOwnership(Order existingOrder, String normalizedEmail, User authenticatedUser) {
+        if (!existingOrder.getCustomerEmail().equalsIgnoreCase(normalizedEmail)) {
+            throw new DuplicateResourceException(
+                    "Idempotency key has already been used for a different order."
+            );
+        }
+        if (existingOrder.getUser() != null
+                && (authenticatedUser == null
+                || !existingOrder.getUser().getId().equals(authenticatedUser.getId()))) {
+            throw new DuplicateResourceException(
+                    "Idempotency key has already been used by another account."
+            );
+        }
+    }
+
+    private Order createLockedOrderEntity(
+            CreateOrderRequest request,
+            User authenticatedUser,
+            OrderStatus initialOrderStatus,
+            PaymentStatus initialPaymentStatus,
+            PaymentMethod paymentMethod,
+            Instant paymentExpiresAt
+    ) {
+        String normalizedEmail = request.customerEmail().trim().toLowerCase(Locale.ROOT);
+        String idempotencyKey = normalizeOptionalKey(request.idempotencyKey());
 
         // Aggregate duplicate productId rows and sort keys ascending for deadlock-free row locking
         Map<Long, Integer> requestedQuantities = new TreeMap<>();
@@ -99,11 +189,17 @@ public class OrderService {
         Order order = new Order();
         order.setOrderNumber(orderNumberGenerator.nextOrderNumber());
         order.setIdempotencyKey(idempotencyKey);
+        if (authenticatedUser != null) {
+            order.setUser(authenticatedUser);
+        }
         order.setCustomerName(request.customerName().trim());
         order.setCustomerEmail(normalizedEmail);
         order.setCustomerPhone(request.customerPhone().trim());
         order.setShippingAddress(OrderMapper.toEmbeddedAddress(request.shippingAddress()));
-        order.setStatus(OrderStatus.PLACED);
+        order.setStatus(initialOrderStatus);
+        order.setPaymentMethod(paymentMethod);
+        order.setPaymentStatus(initialPaymentStatus);
+        order.setPaymentExpiresAt(paymentExpiresAt);
 
         BigDecimal subtotalAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         int totalUnits = 0;
@@ -154,8 +250,7 @@ public class OrderService {
         order.setTotalAmount(subtotalAmount);
 
         productRepository.saveAll(lockedProducts);
-        Order savedOrder = orderRepository.save(order);
-        return new OrderPlacementResult(OrderMapper.toResponse(savedOrder), true);
+        return orderRepository.save(order);
     }
 
     /**
@@ -179,7 +274,83 @@ public class OrderService {
     }
 
     /**
-     * Development/admin helper reserved for guarded listing endpoints; disabled in public guest mode.
+     * Lists order summaries placed by the given authenticated customer (newest first).
+     */
+    public List<OrderSummaryResponse> getCustomerOrders(Long userId) {
+        return orderRepository.findByUserIdOrderByCreatedAtDesc(userId)
+                .stream()
+                .map(OrderMapper::toSummaryResponse)
+                .toList();
+    }
+
+    /**
+     * Retrieves full order details for an authenticated user, verifying ownership unless ADMIN.
+     */
+    public OrderResponse getOrderForAuthenticatedUser(String orderNumber, Long userId, boolean isAdmin) {
+        if (orderNumber == null || orderNumber.isBlank()) {
+            throw new BadRequestException("Order number is required.");
+        }
+
+        Order order = orderRepository
+                .findByOrderNumberIgnoreCase(orderNumber.trim().toUpperCase(Locale.ROOT))
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found."));
+
+        if (!isAdmin && (order.getUser() == null || !order.getUser().getId().equals(userId))) {
+            throw new ForbiddenOperationException("You do not have permission to view this order.");
+        }
+
+        return OrderMapper.toResponse(order);
+    }
+
+    /**
+     * Resolves GET /api/orders/{orderNumber} for either authenticated owners/admins or verified guests.
+     */
+    public OrderResponse getOrderByNumberAuthorized(
+            String orderNumber,
+            String emailParam,
+            ShopSphereUserDetails principal
+    ) {
+        if (orderNumber == null || orderNumber.isBlank()) {
+            throw new BadRequestException("Order number is required.");
+        }
+
+        if (principal == null) {
+            if (emailParam == null || emailParam.isBlank()) {
+                throw new BadRequestException(
+                        "Customer email query parameter (?email=) is required for guest order lookup."
+                );
+            }
+            return lookupGuestOrder(orderNumber, emailParam);
+        }
+
+        if (principal.getRole() == Role.ADMIN) {
+            return getOrderForAuthenticatedUser(orderNumber, principal.getUserId(), true);
+        }
+
+        Order order = orderRepository
+                .findByOrderNumberIgnoreCase(orderNumber.trim().toUpperCase(Locale.ROOT))
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found."));
+
+        if (order.getUser() != null) {
+            if (!order.getUser().getId().equals(principal.getUserId())) {
+                throw new ForbiddenOperationException("You do not have permission to view this order.");
+            }
+            return OrderMapper.toResponse(order);
+        }
+
+        if (emailParam == null || emailParam.isBlank()) {
+            throw new BadRequestException(
+                    "Customer email query parameter (?email=) is required for guest order lookup."
+            );
+        }
+        if (!order.getCustomerEmail().equalsIgnoreCase(emailParam.trim())) {
+            throw new ResourceNotFoundException("No order found matching order number and email.");
+        }
+        return OrderMapper.toResponse(order);
+    }
+
+    /**
+     * Admin order overview ordered newest first.
      */
     public List<OrderSummaryResponse> listOrderSummaries() {
         return orderRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"))

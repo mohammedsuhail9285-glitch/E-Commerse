@@ -5,17 +5,33 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.ecommerce.config.SecurityConfig;
 import com.ecommerce.dto.HealthResponse;
 import com.ecommerce.dto.HealthResponse.DatabaseHealth;
+import com.ecommerce.security.JwtAuthenticationFilter;
+import com.ecommerce.security.JwtService;
+import com.ecommerce.security.RestAccessDeniedHandler;
+import com.ecommerce.security.RestAuthenticationEntryPoint;
+import com.ecommerce.security.ShopSphereUserDetailsService;
+import com.ecommerce.security.TokenRevocationService;
 import com.ecommerce.service.HealthService;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(HealthController.class)
+@Import({
+        SecurityConfig.class,
+        JwtAuthenticationFilter.class,
+        JwtService.class,
+        TokenRevocationService.class,
+        RestAuthenticationEntryPoint.class,
+        RestAccessDeniedHandler.class
+})
 class HealthControllerTest {
 
     @Autowired
@@ -23,6 +39,9 @@ class HealthControllerTest {
 
     @MockitoBean
     private HealthService healthService;
+
+    @MockitoBean
+    private ShopSphereUserDetailsService userDetailsService;
 
     @Test
     void getHealthReturnsUpWhenPostgreSqlIsConnected() throws Exception {

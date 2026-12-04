@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -15,14 +16,22 @@ import com.ecommerce.dto.OrderResponse;
 import com.ecommerce.dto.ShippingAddressRequest;
 import com.ecommerce.entity.Order;
 import com.ecommerce.entity.OrderStatus;
+import com.ecommerce.entity.Payment;
+import com.ecommerce.entity.PaymentMethod;
+import com.ecommerce.entity.PaymentStatus;
 import com.ecommerce.entity.Product;
+import com.ecommerce.entity.Role;
+import com.ecommerce.entity.User;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.DuplicateResourceException;
+import com.ecommerce.exception.ForbiddenOperationException;
 import com.ecommerce.exception.InsufficientStockException;
 import com.ecommerce.exception.ResourceNotFoundException;
 import com.ecommerce.mapper.OrderMapper;
 import com.ecommerce.repository.OrderRepository;
+import com.ecommerce.repository.PaymentRepository;
 import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.security.ShopSphereUserDetails;
 import com.ecommerce.service.OrderService.OrderPlacementResult;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -35,6 +44,7 @@ import org.mockito.ArgumentCaptor;
 class OrderServiceTest {
 
     private OrderRepository orderRepository;
+    private PaymentRepository paymentRepository;
     private ProductRepository productRepository;
     private OrderNumberGenerator orderNumberGenerator;
     private OrderService orderService;
@@ -42,9 +52,10 @@ class OrderServiceTest {
     @BeforeEach
     void setUp() {
         orderRepository = mock(OrderRepository.class);
+        paymentRepository = mock(PaymentRepository.class);
         productRepository = mock(ProductRepository.class);
         orderNumberGenerator = mock(OrderNumberGenerator.class);
-        orderService = new OrderService(orderRepository, productRepository, orderNumberGenerator);
+        orderService = new OrderService(orderRepository, paymentRepository, productRepository, orderNumberGenerator);
     }
 
     @Test
@@ -83,6 +94,9 @@ class OrderServiceTest {
         assertThat(result.created()).isTrue();
         assertThat(response.orderNumber()).isEqualTo("SHOP-2026-000001");
         assertThat(response.status()).isEqualTo(OrderStatus.PLACED);
+        assertThat(response.paymentMethod()).isEqualTo(PaymentMethod.COD);
+        assertThat(response.paymentStatus()).isEqualTo(PaymentStatus.UNPAID);
+        assertThat(response.paidAt()).isNull();
         assertThat(response.customerEmail()).isEqualTo("aarav@example.com");
         assertThat(response.totalUnits()).isEqualTo(4);
         // 2 * 8999.00 + 2 * 11895.00 = 17998.00 + 23790.00 = 41788.00
@@ -91,8 +105,18 @@ class OrderServiceTest {
         assertThat(p2.getStockQuantity()).isEqualTo(4);
         assertThat(p5.getStockQuantity()).isEqualTo(8);
 
-        // Verify sorted IDs passed to pessimistic lock query
+        // Verify sorted IDs passed to pessimistic lock query & single COD Payment ledger entry
         verify(productRepository).findAllByIdInForUpdate(List.of(2L, 5L));
+
+        ArgumentCaptor<Payment> paymentCaptor = ArgumentCaptor.forClass(Payment.class);
+        verify(paymentRepository, times(1)).save(paymentCaptor.capture());
+        Payment codPayment = paymentCaptor.getValue();
+        assertThat(codPayment.getProvider()).isEqualTo("CASH_ON_DELIVERY");
+        assertThat(codPayment.getPaymentMethod()).isEqualTo(PaymentMethod.COD);
+        assertThat(codPayment.getStatus()).isEqualTo(PaymentStatus.UNPAID);
+        assertThat(codPayment.getRazorpayOrderId()).isNull();
+        assertThat(codPayment.getAmountInr()).isEqualByComparingTo("41788.00");
+        assertThat(codPayment.getAmountPaise()).isEqualTo(4178800L);
 
         // Simulate later product price/name mutation & deactivation -> historical snapshot stays unchanged
         ArgumentCaptor<Order> orderCaptor = ArgumentCaptor.forClass(Order.class);
@@ -182,6 +206,8 @@ class OrderServiceTest {
         existing.setSubtotalAmount(new BigDecimal("14999.00"));
         existing.setTotalAmount(new BigDecimal("14999.00"));
         existing.setStatus(OrderStatus.PLACED);
+        existing.setPaymentMethod(PaymentMethod.COD);
+        existing.setPaymentStatus(PaymentStatus.UNPAID);
 
         when(orderRepository.findByIdempotencyKey("idem-dup-1")).thenReturn(Optional.of(existing));
 
@@ -197,7 +223,10 @@ class OrderServiceTest {
         OrderPlacementResult result = orderService.placeOrder(replayRequest);
         assertThat(result.created()).isFalse();
         assertThat(result.order().orderNumber()).isEqualTo("SHOP-2026-000050");
+        assertThat(result.order().paymentMethod()).isEqualTo(PaymentMethod.COD);
+        assertThat(result.order().paymentStatus()).isEqualTo(PaymentStatus.UNPAID);
         verify(productRepository, never()).findAllByIdInForUpdate(anyCollection());
+        verify(paymentRepository, never()).save(any());
 
         CreateOrderRequest differentEmailRequest = new CreateOrderRequest(
                 "idem-dup-1",
@@ -234,6 +263,88 @@ class OrderServiceTest {
 
         assertThatThrownBy(() -> orderService.lookupGuestOrder("SHOP-2026-000001", "wrong@example.com"))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void authenticatedOrderOwnershipPreventsCrossCustomerAccessWhileAllowingAdmin() {
+        User alice = userAccount(10L, "alice@example.com", Role.CUSTOMER);
+        User bob = userAccount(20L, "bob@example.com", Role.CUSTOMER);
+        User admin = userAccount(1L, "admin@example.com", Role.ADMIN);
+
+        Product p1 = product(1L, "Headphones", "AUD-01", "Sony", new BigDecimal("26990.00"), 10, true);
+        when(orderRepository.findByIdempotencyKey("auth-order-1")).thenReturn(Optional.empty());
+        when(productRepository.findAllByIdInForUpdate(List.of(1L))).thenReturn(List.of(p1));
+        when(orderNumberGenerator.nextOrderNumber()).thenReturn("SHOP-2026-000777");
+        when(orderRepository.save(any(Order.class))).thenAnswer(invocation -> {
+            Order saved = invocation.getArgument(0);
+            saved.setId(77L);
+            return saved;
+        });
+
+        CreateOrderRequest request = new CreateOrderRequest(
+                "auth-order-1",
+                "Alice",
+                "alice@example.com",
+                "+91 9876543210",
+                sampleAddress(),
+                List.of(new OrderItemRequest(1L, 1))
+        );
+        orderService.placeOrder(request, alice);
+
+        ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
+        verify(orderRepository).save(captor.capture());
+        Order aliceOrder = captor.getValue();
+        assertThat(aliceOrder.getUser()).isEqualTo(alice);
+        assertThat(aliceOrder.getPaymentMethod()).isEqualTo(PaymentMethod.COD);
+        assertThat(aliceOrder.getPaymentStatus()).isEqualTo(PaymentStatus.UNPAID);
+        assertThat(aliceOrder.getStatus()).isEqualTo(OrderStatus.PLACED);
+
+        when(orderRepository.findByUserIdOrderByCreatedAtDesc(10L)).thenReturn(List.of(aliceOrder));
+        when(orderRepository.findByOrderNumberIgnoreCase("SHOP-2026-000777"))
+                .thenReturn(Optional.of(aliceOrder));
+
+        assertThat(orderService.getCustomerOrders(10L)).hasSize(1);
+        assertThat(orderService.getOrderForAuthenticatedUser("SHOP-2026-000777", 10L, false).orderNumber())
+                .isEqualTo("SHOP-2026-000777");
+        assertThat(orderService.getOrderByNumberAuthorized("SHOP-2026-000777", null, new ShopSphereUserDetails(admin)).orderNumber())
+                .isEqualTo("SHOP-2026-000777");
+
+        assertThatThrownBy(() -> orderService.getOrderForAuthenticatedUser("SHOP-2026-000777", 20L, false))
+                .isInstanceOf(ForbiddenOperationException.class);
+        assertThatThrownBy(() -> orderService.getOrderByNumberAuthorized("SHOP-2026-000777", null, new ShopSphereUserDetails(bob)))
+                .isInstanceOf(ForbiddenOperationException.class);
+    }
+
+    @Test
+    void placeOrderRejectsRazorpayPaymentMethodWithoutLockingStock() {
+        CreateOrderRequest razorpayOrderRequest = new CreateOrderRequest(
+                "idem-rzp-direct",
+                "Aarav Sharma",
+                "aarav@example.com",
+                "+91 9876543210",
+                sampleAddress(),
+                List.of(new OrderItemRequest(1L, 1)),
+                PaymentMethod.RAZORPAY
+        );
+
+        assertThatThrownBy(() -> orderService.placeOrder(razorpayOrderRequest))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("/api/payments/create-order");
+
+        verify(productRepository, never()).findAllByIdInForUpdate(anyCollection());
+        verify(orderRepository, never()).save(any());
+        verify(paymentRepository, never()).save(any());
+    }
+
+    private static User userAccount(Long id, String email, Role role) {
+        User u = new User();
+        u.setId(id);
+        u.setFullName("User " + id);
+        u.setEmail(email);
+        u.setPasswordHash("hashed");
+        u.setRole(role);
+        u.setActive(true);
+        return u;
     }
 
     private static ShippingAddressRequest sampleAddress() {

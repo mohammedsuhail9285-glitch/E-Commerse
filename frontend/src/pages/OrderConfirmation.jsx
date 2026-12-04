@@ -1,21 +1,30 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowLeft,
+  Banknote,
   CheckCircle2,
+  Clock,
+  CreditCard,
   Lock,
   MapPin,
   Package,
   Search,
   User,
+  XCircle,
 } from 'lucide-react';
 import { formatINR } from '../utils/formatCurrency';
 import {
   extractApiError,
+  formatPaymentMethodLabel,
   getLastOrderReference,
   lookupGuestOrder,
+  PAYMENT_METHODS,
   saveLastOrderReference,
 } from '../services/orderService';
+import { fetchMyOrderDetails } from '../services/authService';
+import { useAuth } from '../hooks/useAuth';
 import ProductImage from '../components/product/ProductImage';
 import Loading from '../components/common/Loading';
 import AlertBanner from '../components/common/AlertBanner';
@@ -29,6 +38,7 @@ export function OrderConfirmation() {
   const { orderNumber: paramOrderNumber } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const { loading: authLoading, isAuthenticated } = useAuth();
 
   const initialEmail =
     location.state?.customerEmail || getLastOrderReference(paramOrderNumber);
@@ -36,7 +46,7 @@ export function OrderConfirmation() {
   const [lookupOrderNumber, setLookupOrderNumber] = useState(paramOrderNumber || '');
   const [lookupEmail, setLookupEmail] = useState(initialEmail || '');
   const [order, setOrder] = useState(null);
-  const [loading, setLoading] = useState(Boolean(paramOrderNumber && initialEmail));
+  const [loading, setLoading] = useState(Boolean(paramOrderNumber));
   const [error, setError] = useState('');
 
   const fetchOrder = useCallback(async (orderNo, email) => {
@@ -61,9 +71,34 @@ export function OrderConfirmation() {
     }
   }, []);
 
+  const fetchAuthenticatedOrder = useCallback(async (orderNo) => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await fetchMyOrderDetails(orderNo);
+      setOrder(data);
+    } catch (err) {
+      const parsed = extractApiError(
+        err,
+        'Unable to load this order. Please verify your permissions or use guest lookup.'
+      );
+      setError(parsed.message);
+      setOrder(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
+    if (authLoading) {
+      return;
+    }
     if (paramOrderNumber) {
       setLookupOrderNumber(paramOrderNumber);
+      if (isAuthenticated && !location.state?.forceGuestLookup) {
+        fetchAuthenticatedOrder(paramOrderNumber);
+        return;
+      }
       const emailToUse =
         location.state?.customerEmail || getLastOrderReference(paramOrderNumber);
       if (emailToUse) {
@@ -77,7 +112,7 @@ export function OrderConfirmation() {
       setOrder(null);
       setLoading(false);
     }
-  }, [paramOrderNumber, location.state, fetchOrder]);
+  }, [paramOrderNumber, location.state, authLoading, isAuthenticated, fetchOrder, fetchAuthenticatedOrder]);
 
   const handleLookupSubmit = (event) => {
     event.preventDefault();
@@ -155,7 +190,9 @@ export function OrderConfirmation() {
 
           <p className="flex items-center gap-1.5 text-xs text-slate-500">
             <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            Guest order details require both matching order number and email. Full order history will be available after user login is added in Phase 5.
+            {isAuthenticated
+              ? 'View your personal orders anytime in My Account, or look up a previous guest order here.'
+              : 'Guest order details require both matching order number and email. Sign in to view your full Order History.'}
           </p>
         </form>
       </div>
@@ -167,24 +204,99 @@ export function OrderConfirmation() {
     ? DATE_FORMATTER.format(new Date(order.createdAt))
     : 'Just now';
 
+  const isCod = order.paymentMethod === PAYMENT_METHODS.COD;
+  const isPaid = order.paymentStatus === 'PAID' || order.status === 'CONFIRMED';
+  const isCancelled = order.status === 'CANCELLED' || order.paymentStatus === 'CANCELLED';
+  const isFailed = order.paymentStatus === 'FAILED';
+  const isPendingPayment = !isPaid && !isCancelled && order.status === 'PENDING_PAYMENT';
+  const isCodPlaced = isCod && !isPaid && !isCancelled && !isFailed && order.status === 'PLACED';
+
+  const bannerConfig = isPaid
+    ? {
+        border: 'border-emerald-200',
+        iconBg: 'bg-emerald-50 text-emerald-600',
+        Icon: CheckCircle2,
+        badge: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
+        badgeText: `${formatPaymentMethodLabel(order.paymentMethod)} • Payment: PAID • Status: ${order.status}`,
+        title: 'Order Confirmed',
+        subtitle: `Thank you, ${order.customerName}. Your payment has been verified and your order is confirmed.`,
+      }
+    : isCodPlaced
+      ? {
+          border: 'border-emerald-200',
+          iconBg: 'bg-emerald-50 text-emerald-600',
+          Icon: Banknote,
+          badge: 'bg-amber-50 text-amber-800 ring-amber-600/20',
+          badgeText: `Cash on Delivery • Payment: ${order.paymentStatus || 'UNPAID'} • Status: ${order.status}`,
+          title: 'Order Placed — Cash on Delivery',
+          subtitle: `Thank you, ${order.customerName}. Your Cash on Delivery order is placed. Pay ${formatINR(order.totalAmount)} upon delivery (currently ${order.paymentStatus || 'UNPAID'}).`,
+        }
+    : isCancelled
+      ? {
+          border: 'border-slate-300',
+          iconBg: 'bg-slate-100 text-slate-600',
+          Icon: XCircle,
+          badge: 'bg-slate-100 text-slate-700 ring-slate-500/20',
+          badgeText: `${formatPaymentMethodLabel(order.paymentMethod)} • Payment: ${order.paymentStatus || 'CANCELLED'} • Status: ${order.status}`,
+          title: 'Order Cancelled',
+          subtitle: 'This order was cancelled and any reserved inventory has been released. No payment was captured.',
+        }
+      : isFailed || isPendingPayment
+        ? {
+            border: isFailed ? 'border-rose-200' : 'border-amber-200',
+            iconBg: isFailed ? 'bg-rose-50 text-rose-600' : 'bg-amber-50 text-amber-600',
+            Icon: isFailed ? AlertTriangle : Clock,
+            badge: isFailed
+              ? 'bg-rose-50 text-rose-700 ring-rose-600/20'
+              : 'bg-amber-50 text-amber-800 ring-amber-600/20',
+            badgeText: `${formatPaymentMethodLabel(order.paymentMethod)} • Payment: ${order.paymentStatus || 'PENDING'} • Status: ${order.status}`,
+            title: isFailed ? 'Payment Failed — Order Unpaid' : 'Awaiting Payment',
+            subtitle: isFailed
+              ? 'The last payment attempt failed. Your order is not paid — complete payment to confirm this order.'
+              : 'This order is awaiting verified Razorpay payment and has not been marked as paid.',
+          }
+        : {
+            border: 'border-slate-200',
+            iconBg: 'bg-indigo-50 text-indigo-600',
+            Icon: Clock,
+            badge: 'bg-slate-100 text-slate-700 ring-slate-500/20',
+            badgeText: `${formatPaymentMethodLabel(order.paymentMethod)} • Payment: ${order.paymentStatus || 'UNPAID'} • Status: ${order.status}`,
+            title: 'Order Recorded',
+            subtitle: `Order summary for ${order.customerName}.`,
+          };
+
+  const StatusIcon = bannerConfig.Icon;
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <section className="rounded-2xl border border-emerald-200 bg-white p-6 shadow-sm sm:p-8">
+      <section className={`rounded-2xl border bg-white p-6 shadow-sm sm:p-8 ${bannerConfig.border}`}>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-              <CheckCircle2 className="h-7 w-7" />
+            <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${bannerConfig.iconBg}`}>
+              <StatusIcon className="h-7 w-7" />
             </div>
             <div>
-              <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-                Status: {order.status}
+              <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${bannerConfig.badge}`}>
+                {bannerConfig.badgeText}
               </span>
               <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
-                Order Confirmed
+                {bannerConfig.title}
               </h1>
               <p className="mt-1 text-sm text-slate-600">
-                Thank you, <span className="font-semibold text-slate-900">{order.customerName}</span>. Your order has been saved and stock reserved.
+                {bannerConfig.subtitle}
               </p>
+              {(isPendingPayment || isFailed) && !isCancelled && (
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/checkout', { state: { resumeOrder: order } })}
+                    className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-brand-700"
+                  >
+                    <CreditCard className="h-3.5 w-3.5" />
+                    {isFailed ? 'Retry Razorpay Payment' : 'Complete Payment Now'}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -196,6 +308,11 @@ export function OrderConfirmation() {
               {order.orderNumber}
             </p>
             <p className="mt-1 text-xs text-slate-500">{formattedDate}</p>
+            {order.paidAt && (
+              <p className="mt-1 text-xs font-medium text-emerald-700">
+                Paid {DATE_FORMATTER.format(new Date(order.paidAt))}
+              </p>
+            )}
           </div>
         </div>
       </section>
@@ -218,6 +335,20 @@ export function OrderConfirmation() {
             <div>
               <dt className="text-xs text-slate-400">Phone</dt>
               <dd className="font-medium text-slate-900">{order.customerPhone}</dd>
+            </div>
+            <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3">
+              <div>
+                <dt className="text-xs text-slate-400">Payment Method</dt>
+                <dd className="font-medium text-slate-900">
+                  {formatPaymentMethodLabel(order.paymentMethod)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-400">Payment Status</dt>
+                <dd className="font-semibold text-slate-900">
+                  {order.paymentStatus || (isCod ? 'UNPAID' : 'PENDING')}
+                </dd>
+              </div>
             </div>
           </dl>
         </section>

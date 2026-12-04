@@ -3,6 +3,18 @@ import { extractApiError } from './productService.js';
 
 export const LAST_ORDER_SESSION_KEY = 'shopsphere_last_order_v1';
 
+export const PAYMENT_METHODS = {
+  COD: 'COD',
+  RAZORPAY: 'RAZORPAY',
+};
+
+export function formatPaymentMethodLabel(paymentMethod) {
+  if (paymentMethod === PAYMENT_METHODS.RAZORPAY) {
+    return 'Online Payment (Razorpay)';
+  }
+  return 'Cash on Delivery (COD)';
+}
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_ALLOWED_PATTERN = /^[0-9+\-()\s]{7,20}$/;
 const POSTAL_PATTERN = /^[A-Za-z0-9\s-]{4,12}$/;
@@ -92,12 +104,18 @@ export function mapBackendOrderValidationErrors(validationErrors = {}) {
 }
 
 /**
- * Constructs a CreateOrderRequest payload containing product IDs and quantities only
+ * Constructs a CreateOrderRequest payload containing product IDs, quantities, and paymentMethod
  * so prices and totals remain strictly server-authoritative.
  */
-export function buildCreateOrderPayload(values, cartItems, idempotencyKey) {
+export function buildCreateOrderPayload(
+  values,
+  cartItems,
+  idempotencyKey,
+  paymentMethod = PAYMENT_METHODS.COD
+) {
   return {
     idempotencyKey,
+    paymentMethod,
     customerName: values.customerName.trim(),
     customerEmail: values.customerEmail.trim(),
     customerPhone: values.customerPhone.trim(),

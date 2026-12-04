@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import api from './api.js';
 import {
   LAST_ORDER_SESSION_KEY,
+  PAYMENT_METHODS,
   buildCreateOrderPayload,
   extractApiError,
+  formatPaymentMethodLabel,
   getLastOrderReference,
   lookupGuestOrder,
   mapBackendOrderValidationErrors,
@@ -101,6 +103,7 @@ test('buildCreateOrderPayload trims inputs and sends productId and quantity only
   );
 
   assert.equal(payload.idempotencyKey, 'idem-key-123');
+  assert.equal(payload.paymentMethod, PAYMENT_METHODS.COD);
   assert.equal(payload.customerName, 'Aarav Sharma');
   assert.equal(payload.customerEmail, 'aarav.sharma@example.com');
   assert.equal(payload.customerPhone, '+91 98765 43210');
@@ -117,6 +120,19 @@ test('buildCreateOrderPayload trims inputs and sends productId and quantity only
   assert.equal('unitPrice' in payload.items[0], false);
   assert.equal('subtotal' in payload, false);
   assert.equal('totalAmount' in payload, false);
+});
+
+test('buildCreateOrderPayload supports explicit RAZORPAY method and formats method labels', () => {
+  const razorpayPayload = buildCreateOrderPayload(
+    validFormValues(),
+    [{ productId: 7, quantity: 1 }],
+    'idem-rzp-1',
+    PAYMENT_METHODS.RAZORPAY
+  );
+  assert.equal(razorpayPayload.paymentMethod, 'RAZORPAY');
+  assert.equal(formatPaymentMethodLabel('COD'), 'Cash on Delivery (COD)');
+  assert.equal(formatPaymentMethodLabel(undefined), 'Cash on Delivery (COD)');
+  assert.equal(formatPaymentMethodLabel('RAZORPAY'), 'Online Payment (Razorpay)');
 });
 
 test('placeOrder and lookupGuestOrder post expected payloads and preserve API error details', async () => {

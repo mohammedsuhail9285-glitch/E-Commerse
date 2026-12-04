@@ -1,19 +1,36 @@
 import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { Menu, Search, ShoppingBag, ShoppingCart, X } from 'lucide-react';
+import { LogOut, Menu, Search, Shield, ShoppingBag, ShoppingCart, User, X } from 'lucide-react';
 import { useCart } from '../../hooks/useCart';
+import { useAuth } from '../../hooks/useAuth';
 
 export function Navbar() {
   const [searchTerm, setSearchTerm] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const navigate = useNavigate();
   const { totalItems } = useCart();
+  const { user, loading: authLoading, isAuthenticated, isAdmin, logout } = useAuth();
 
   const handleHeaderSearch = (event) => {
     event.preventDefault();
     const query = searchTerm.trim();
     navigate(query ? `/products?search=${encodeURIComponent(query)}` : '/products');
     setMobileMenuOpen(false);
+  };
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await logout();
+      setMobileMenuOpen(false);
+      navigate('/login', {
+        replace: true,
+        state: { notice: 'You have been signed out successfully.' },
+      });
+    } finally {
+      setLoggingOut(false);
+    }
   };
 
   const navLinkClasses = ({ isActive }) =>
@@ -26,7 +43,7 @@ export function Navbar() {
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
-        <div className="flex items-center gap-8">
+        <div className="flex items-center gap-6 lg:gap-8">
           <Link to="/" className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-600 text-white shadow-sm">
               <ShoppingBag className="h-5 w-5" />
@@ -43,15 +60,17 @@ export function Navbar() {
             <NavLink to="/orders/lookup" className={navLinkClasses}>
               Find Order
             </NavLink>
-            <NavLink to="/admin/products" className={navLinkClasses}>
-              Manage Products
-            </NavLink>
+            {isAdmin && (
+              <NavLink to="/admin/products" className={navLinkClasses}>
+                Manage Products
+              </NavLink>
+            )}
           </nav>
         </div>
 
         <form
           onSubmit={handleHeaderSearch}
-          className="hidden max-w-md flex-1 md:block"
+          className="hidden max-w-sm flex-1 md:block"
           role="search"
         >
           <div className="relative">
@@ -68,6 +87,46 @@ export function Navbar() {
         </form>
 
         <div className="flex items-center gap-2">
+          {!authLoading &&
+            (isAuthenticated ? (
+              <div className="hidden items-center gap-2 md:flex">
+                <NavLink
+                  to="/account"
+                  className={({ isActive }) =>
+                    `inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition ${
+                      isActive
+                        ? 'border-brand-200 bg-brand-50 text-brand-700'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                    }`
+                  }
+                >
+                  {isAdmin ? <Shield className="h-4 w-4 text-indigo-600" /> : <User className="h-4 w-4" />}
+                  <span className="max-w-[120px] truncate">{user.fullName}</span>
+                </NavLink>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  disabled={loggingOut}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span>{loggingOut ? 'Signing Out...' : 'Sign Out'}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="hidden items-center gap-1.5 md:flex">
+                <NavLink to="/login" className={navLinkClasses}>
+                  Sign In
+                </NavLink>
+                <Link
+                  to="/register"
+                  className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
+                >
+                  Register
+                </Link>
+              </div>
+            ))}
+
           <NavLink
             to="/cart"
             aria-label={`Shopping cart with ${totalItems} ${totalItems === 1 ? 'item' : 'items'}`}
@@ -142,13 +201,53 @@ export function Navbar() {
             >
               Find Order
             </NavLink>
-            <NavLink
-              to="/admin/products"
-              onClick={() => setMobileMenuOpen(false)}
-              className={navLinkClasses}
-            >
-              Manage Products
-            </NavLink>
+            {isAdmin && (
+              <NavLink
+                to="/admin/products"
+                onClick={() => setMobileMenuOpen(false)}
+                className={navLinkClasses}
+              >
+                Manage Products
+              </NavLink>
+            )}
+            <div className="my-1 border-t border-slate-100 pt-1">
+              {isAuthenticated ? (
+                <>
+                  <NavLink
+                    to="/account"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={navLinkClasses}
+                  >
+                    My Account ({user.fullName})
+                  </NavLink>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    disabled={loggingOut}
+                    className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-rose-600 transition hover:bg-rose-50"
+                  >
+                    {loggingOut ? 'Signing Out...' : 'Sign Out'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <NavLink
+                    to="/login"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={navLinkClasses}
+                  >
+                    Sign In
+                  </NavLink>
+                  <NavLink
+                    to="/register"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={navLinkClasses}
+                  >
+                    Create Account
+                  </NavLink>
+                </>
+              )}
+            </div>
           </nav>
         </div>
       )}

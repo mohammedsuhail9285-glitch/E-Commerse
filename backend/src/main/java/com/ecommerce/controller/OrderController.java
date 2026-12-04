@@ -4,15 +4,17 @@ import com.ecommerce.dto.CreateOrderRequest;
 import com.ecommerce.dto.OrderLookupRequest;
 import com.ecommerce.dto.OrderResponse;
 import com.ecommerce.dto.OrderSummaryResponse;
-import com.ecommerce.exception.BadRequestException;
-import com.ecommerce.exception.ForbiddenOperationException;
+import com.ecommerce.entity.Role;
+import com.ecommerce.security.ShopSphereUserDetails;
 import com.ecommerce.service.OrderService;
 import com.ecommerce.service.OrderService.OrderPlacementResult;
 import jakarta.validation.Valid;
 import java.util.List;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,27 +24,28 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * REST endpoints for guest checkout and verified guest order retrieval.
- * Public order listing is disabled by default until Phase 5 authentication is implemented.
+ * REST endpoints for guest and customer checkout, personal order history,
+ * verified guest lookup, and admin order oversight.
  */
 @RestController
 @RequestMapping("/api/orders")
 public class OrderController {
 
     private final OrderService orderService;
-    private final boolean devListEnabled;
 
-    public OrderController(
-            OrderService orderService,
-            @Value("${app.orders.dev-list-enabled:false}") boolean devListEnabled
-    ) {
+    public OrderController(OrderService orderService) {
         this.orderService = orderService;
-        this.devListEnabled = devListEnabled;
     }
 
     @PostMapping
-    public ResponseEntity<OrderResponse> placeOrder(@Valid @RequestBody CreateOrderRequest request) {
-        OrderPlacementResult result = orderService.placeOrder(request);
+    public ResponseEntity<OrderResponse> placeOrder(
+            @Valid @RequestBody CreateOrderRequest request,
+            @AuthenticationPrincipal ShopSphereUserDetails principal
+    ) {
+        OrderPlacementResult result = orderService.placeOrder(
+                request,
+                principal != null ? principal.getUser() : null
+        );
         HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status).body(result.order());
     }
@@ -54,26 +57,47 @@ public class OrderController {
         );
     }
 
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'ADMIN')")
+    @GetMapping("/my-orders")
+    public ResponseEntity<List<OrderSummaryResponse>> getMyOrders(
+            @AuthenticationPrincipal ShopSphereUserDetails principal
+    ) {
+        if (principal == null) {
+            throw new InsufficientAuthenticationException("Authentication is required.");
+        }
+        return ResponseEntity.ok(orderService.getCustomerOrders(principal.getUserId()));
+    }
+
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'ADMIN')")
+    @GetMapping("/my-orders/{orderNumber}")
+    public ResponseEntity<OrderResponse> getMyOrderDetails(
+            @PathVariable String orderNumber,
+            @AuthenticationPrincipal ShopSphereUserDetails principal
+    ) {
+        if (principal == null) {
+            throw new InsufficientAuthenticationException("Authentication is required.");
+        }
+        return ResponseEntity.ok(
+                orderService.getOrderForAuthenticatedUser(
+                        orderNumber,
+                        principal.getUserId(),
+                        principal.getRole() == Role.ADMIN
+                )
+        );
+    }
+
     @GetMapping("/{orderNumber}")
     public ResponseEntity<OrderResponse> getOrderByNumber(
             @PathVariable String orderNumber,
-            @RequestParam(required = false) String email
+            @RequestParam(required = false) String email,
+            @AuthenticationPrincipal ShopSphereUserDetails principal
     ) {
-        if (email == null || email.isBlank()) {
-            throw new BadRequestException(
-                    "Customer email query parameter (?email=) is required for guest order lookup."
-            );
-        }
-        return ResponseEntity.ok(orderService.lookupGuestOrder(orderNumber, email));
+        return ResponseEntity.ok(orderService.getOrderByNumberAuthorized(orderNumber, email, principal));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping
     public ResponseEntity<List<OrderSummaryResponse>> listOrders() {
-        if (!devListEnabled) {
-            throw new ForbiddenOperationException(
-                    "Public order listing is disabled. Use POST /api/orders/lookup with orderNumber and customerEmail. Authenticated order history will be added in Phase 5."
-            );
-        }
         return ResponseEntity.ok(orderService.listOrderSummaries());
     }
 }

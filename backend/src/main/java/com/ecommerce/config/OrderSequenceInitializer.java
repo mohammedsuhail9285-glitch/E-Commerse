@@ -25,6 +25,32 @@ public class OrderSequenceInitializer implements CommandLineRunner {
     @Override
     public void run(String... args) {
         jdbcTemplate.execute("CREATE SEQUENCE IF NOT EXISTS order_number_seq START WITH 1 INCREMENT BY 1");
-        log.debug("Verified PostgreSQL sequence order_number_seq.");
+        jdbcTemplate.execute("ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check");
+        jdbcTemplate.execute(
+                "ALTER TABLE orders ADD CONSTRAINT orders_status_check "
+                        + "CHECK (status IN ('PENDING_PAYMENT', 'PLACED', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'))"
+        );
+        jdbcTemplate.execute("ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_payment_status_check");
+        jdbcTemplate.execute(
+                "ALTER TABLE orders ADD CONSTRAINT orders_payment_status_check "
+                        + "CHECK (payment_status IS NULL OR payment_status IN ('PENDING', 'UNPAID', 'PAID', 'FAILED', 'CANCELLED'))"
+        );
+        jdbcTemplate.execute("ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_payment_method_check");
+        jdbcTemplate.execute(
+                "ALTER TABLE orders ADD CONSTRAINT orders_payment_method_check "
+                        + "CHECK (payment_method IS NULL OR payment_method IN ('COD', 'RAZORPAY'))"
+        );
+        jdbcTemplate.execute("ALTER TABLE payments ALTER COLUMN razorpay_order_id DROP NOT NULL");
+        jdbcTemplate.execute("ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_status_check");
+        jdbcTemplate.execute(
+                "ALTER TABLE payments ADD CONSTRAINT payments_status_check "
+                        + "CHECK (status IN ('PENDING', 'UNPAID', 'PAID', 'FAILED', 'CANCELLED'))"
+        );
+        jdbcTemplate.execute("ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_payment_method_check");
+        jdbcTemplate.execute(
+                "ALTER TABLE payments ADD CONSTRAINT payments_payment_method_check "
+                        + "CHECK (payment_method IS NULL OR payment_method IN ('COD', 'RAZORPAY'))"
+        );
+        log.debug("Verified PostgreSQL sequence order_number_seq and order/payment constraints.");
     }
 }

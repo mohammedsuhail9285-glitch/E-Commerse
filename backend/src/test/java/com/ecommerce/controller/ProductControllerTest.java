@@ -12,10 +12,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.ecommerce.config.SecurityConfig;
 import com.ecommerce.dto.PagedResponse;
 import com.ecommerce.dto.ProductResponse;
 import com.ecommerce.exception.DuplicateResourceException;
 import com.ecommerce.exception.ResourceNotFoundException;
+import com.ecommerce.security.JwtAuthenticationFilter;
+import com.ecommerce.security.JwtService;
+import com.ecommerce.security.RestAccessDeniedHandler;
+import com.ecommerce.security.RestAuthenticationEntryPoint;
+import com.ecommerce.security.ShopSphereUserDetailsService;
+import com.ecommerce.security.TokenRevocationService;
 import com.ecommerce.service.ProductService;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -23,11 +30,21 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(ProductController.class)
+@Import({
+        SecurityConfig.class,
+        JwtAuthenticationFilter.class,
+        JwtService.class,
+        TokenRevocationService.class,
+        RestAuthenticationEntryPoint.class,
+        RestAccessDeniedHandler.class
+})
 class ProductControllerTest {
 
     @Autowired
@@ -35,6 +52,9 @@ class ProductControllerTest {
 
     @MockitoBean
     private ProductService productService;
+
+    @MockitoBean
+    private ShopSphereUserDetailsService userDetailsService;
 
     @Test
     void getProductsReturnsPagedProducts() throws Exception {
@@ -74,6 +94,7 @@ class ProductControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     void createProductReturns201WhenValid() throws Exception {
         ProductResponse created = sampleResponse(2L, "Mechanical Keyboard", "ELC-02", true);
         when(productService.createProduct(any())).thenReturn(created);
@@ -100,6 +121,7 @@ class ProductControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     void createProductReturns400OnValidationErrors() throws Exception {
         String invalidPayload = """
                 {
@@ -124,6 +146,7 @@ class ProductControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     void createProductReturns409OnDuplicateSku() throws Exception {
         when(productService.createProduct(any()))
                 .thenThrow(new DuplicateResourceException("A product with SKU 'ELC-02' already exists."));
@@ -148,6 +171,7 @@ class ProductControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     void updateProductReturns200WhenValid() throws Exception {
         ProductResponse updated = sampleResponse(2L, "Keyboard Pro", "ELC-02", true);
         when(productService.updateProduct(eq(2L), any())).thenReturn(updated);
@@ -173,6 +197,7 @@ class ProductControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     void deleteProductDeactivatesAndReturnsInactiveProduct() throws Exception {
         ProductResponse deactivated = sampleResponse(2L, "Keyboard Pro", "ELC-02", false);
         when(productService.deactivateProduct(2L)).thenReturn(deactivated);
@@ -180,6 +205,61 @@ class ProductControllerTest {
         mockMvc.perform(delete("/api/products/2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.active").value(false));
+    }
+
+    @Test
+    @WithMockUser(roles = "CUSTOMER")
+    void customerCannotMutateProductsOrViewInactiveCatalog() throws Exception {
+        String payload = """
+                {
+                  "name": "Blocked Product",
+                  "description": "Unauthorized",
+                  "price": 1999.00,
+                  "category": "Electronics",
+                  "brand": "BrandX",
+                  "sku": "BLK-01",
+                  "stockQuantity": 5
+                }
+                """;
+
+        mockMvc.perform(post("/api/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/products/2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/products/2"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/products").param("includeInactive", "true"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void unauthenticatedWriteOrInactiveProductQueryReturns401AndAdminAllowed() throws Exception {
+        mockMvc.perform(post("/api/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/products").param("includeInactive", "true"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void adminCanViewInactiveProducts() throws Exception {
+        ProductResponse inactive = sampleResponse(9L, "Discontinued Watch", "WRB-09", false);
+        when(productService.getProducts(any(), any(), any(), eq(true), any(), any(), anyInt(), anyInt()))
+                .thenReturn(new PagedResponse<>(List.of(inactive), 0, 12, 1L, 1, true, true));
+
+        mockMvc.perform(get("/api/products").param("includeInactive", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].active").value(false));
     }
 
     private static ProductResponse sampleResponse(Long id, String name, String sku, boolean active) {
