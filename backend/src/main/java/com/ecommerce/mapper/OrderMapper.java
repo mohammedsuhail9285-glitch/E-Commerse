@@ -1,5 +1,7 @@
 package com.ecommerce.mapper;
 
+import com.ecommerce.dto.AdminOrderDetailResponse;
+import com.ecommerce.dto.AdminOrderSummaryResponse;
 import com.ecommerce.dto.OrderItemResponse;
 import com.ecommerce.dto.OrderResponse;
 import com.ecommerce.dto.OrderSummaryResponse;
@@ -7,6 +9,7 @@ import com.ecommerce.dto.ShippingAddressRequest;
 import com.ecommerce.dto.ShippingAddressResponse;
 import com.ecommerce.entity.Order;
 import com.ecommerce.entity.OrderItem;
+import com.ecommerce.entity.OrderStatus;
 import com.ecommerce.entity.ShippingAddress;
 import java.util.List;
 
@@ -30,21 +33,8 @@ public final class OrderMapper {
     }
 
     public static OrderResponse toResponse(Order order) {
-        ShippingAddress addr = order.getShippingAddress();
-        ShippingAddressResponse addressResponse = addr == null
-                ? null
-                : new ShippingAddressResponse(
-                        addr.getAddressLine1(),
-                        addr.getAddressLine2(),
-                        addr.getCity(),
-                        addr.getState(),
-                        addr.getPostalCode(),
-                        addr.getCountry()
-                );
-
-        List<OrderItemResponse> itemResponses = order.getItems().stream()
-                .map(OrderMapper::toItemResponse)
-                .toList();
+        ShippingAddressResponse addressResponse = toAddressResponse(order.getShippingAddress());
+        List<OrderItemResponse> itemResponses = toItemResponses(order);
 
         return new OrderResponse(
                 order.getId(),
@@ -65,6 +55,68 @@ public final class OrderMapper {
                 order.getCreatedAt(),
                 order.getUpdatedAt()
         );
+    }
+
+    public static AdminOrderSummaryResponse toAdminSummaryResponse(Order order) {
+        return new AdminOrderSummaryResponse(
+                order.getId(),
+                order.getOrderNumber(),
+                order.getCustomerName(),
+                order.getCustomerEmail(),
+                order.getStatus(),
+                order.getPaymentMethod(),
+                order.getPaymentStatus(),
+                order.getTotalUnits(),
+                order.getTotalAmount(),
+                order.getCreatedAt(),
+                order.getUpdatedAt()
+        );
+    }
+
+    public static AdminOrderDetailResponse toAdminDetailResponse(
+            Order order,
+            List<OrderStatus> allowedNextStatuses
+    ) {
+        return new AdminOrderDetailResponse(
+                order.getId(),
+                order.getOrderNumber(),
+                order.getStatus(),
+                order.getPaymentMethod(),
+                order.getPaymentStatus(),
+                order.getCustomerName(),
+                order.getCustomerEmail(),
+                order.getCustomerPhone(),
+                order.getUser() == null,
+                toAddressResponse(order.getShippingAddress()),
+                order.getTotalUnits(),
+                order.getSubtotalAmount(),
+                order.getTotalAmount(),
+                toItemResponses(order),
+                order.getPaidAt(),
+                order.getPaymentExpiresAt(),
+                order.getCreatedAt(),
+                order.getUpdatedAt(),
+                allowedNextStatuses
+        );
+    }
+
+    private static ShippingAddressResponse toAddressResponse(ShippingAddress addr) {
+        return addr == null
+                ? null
+                : new ShippingAddressResponse(
+                        addr.getAddressLine1(),
+                        addr.getAddressLine2(),
+                        addr.getCity(),
+                        addr.getState(),
+                        addr.getPostalCode(),
+                        addr.getCountry()
+                );
+    }
+
+    private static List<OrderItemResponse> toItemResponses(Order order) {
+        return order.getItems().stream()
+                .map(OrderMapper::toItemResponse)
+                .toList();
     }
 
     public static OrderItemResponse toItemResponse(OrderItem item) {

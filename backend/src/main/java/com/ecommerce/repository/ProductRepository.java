@@ -41,4 +41,6 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 
     @Query("SELECT DISTINCT p.category FROM Product p ORDER BY p.category ASC")
     List<String> findAllDistinctCategories();
+
+    long countByActiveTrue();
 }

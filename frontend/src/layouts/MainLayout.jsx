@@ -34,9 +34,17 @@ export function MainLayout() {
               {isAuthenticated ? 'My Account' : 'Sign In'}
             </Link>
             {isAdmin && (
-              <Link to="/admin/products" className="transition hover:text-slate-900">
-                Product Management
-              </Link>
+              <>
+                <Link to="/admin/dashboard" className="transition hover:text-slate-900">
+                  Admin Dashboard
+                </Link>
+                <Link to="/admin/orders" className="transition hover:text-slate-900">
+                  Admin Orders
+                </Link>
+                <Link to="/admin/products" className="transition hover:text-slate-900">
+                  Product Management
+                </Link>
+              </>
             )}
             <Link to="/system-status" className="transition hover:text-slate-900">
               System Health

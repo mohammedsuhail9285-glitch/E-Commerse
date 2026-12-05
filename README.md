@@ -121,7 +121,7 @@ npm run build
 
 ---
 
-## Phase 1–6A Verification Endpoints & Pages
+## Phase 1–7 Verification Endpoints & Pages
 
 - **Customer Product Catalogue:** `http://localhost:5173/products` (root `/` redirects to `/products`)
 - **Product Details:** `http://localhost:5173/products/:id`
@@ -134,7 +134,11 @@ npm run build
   - `http://localhost:5173/login` *(Sign In)*
   - `http://localhost:5173/register` *(Register new `CUSTOMER` account)*
   - `http://localhost:5173/account` *(Protected route — customer profile & personal order history with payment method and status)*
-- **Admin Product Management:** `http://localhost:5173/admin/products` *(Protected route — `ADMIN` role required)*
+- **Admin Dashboard & Order Management (Phase 7 — `ADMIN` role required):**
+  - `http://localhost:5173/admin/dashboard` *(KPI overview cards, DB-aggregated paid revenue excluding unpaid COD orders, status breakdown summary, and recent orders)*
+  - `http://localhost:5173/admin/orders` *(Paginated order management table with search by order number or customer email, filters for order status / payment method / payment status, and newest/oldest sorting)*
+  - `http://localhost:5173/admin/orders/:orderNumber` *(Full order inspection + safe lifecycle transitions with confirmation dialogs and atomic stock restoration on cancellation)*
+  - `http://localhost:5173/admin/products` *(Protected route — `ADMIN` product management)*
 - **System Health Page:** `http://localhost:5173/system-status`
 - **Backend Health Endpoint:** `GET http://localhost:8080/api/health`
   - Executes `SELECT 1, current_database()` against PostgreSQL via the configured `DataSource`.
@@ -158,6 +162,12 @@ npm run build
   - `POST /api/payments/failure` *(records failed or user-dismissed checkout attempts without marking orders paid)*
   - `POST /api/payments/orders/{orderNumber}/cancel` *(explicitly cancels an unpaid `PENDING_PAYMENT` order and restores reserved inventory once)*
   - `POST /api/payments/webhook` *(cryptographically verifies `X-Razorpay-Signature` with `RAZORPAY_WEBHOOK_SECRET` and handles `payment.captured`, `order.paid`, and `payment.failed` idempotently)*
+
+- **Admin Dashboard & Order Management REST Endpoints (Phase 7 — `ADMIN` role required):**
+  - `GET /api/admin/dashboard/stats` *(database-aggregated order counts by status & payment method, paid-only revenue excluding unpaid COD/cancelled orders, registered customer count, and product counts)*
+  - `GET /api/admin/orders` *(paginated, sortable order summaries supporting `search`, `status`, `paymentMethod`, `paymentStatus`, `sortDir`, `page`, and `size`)*
+  - `GET /api/admin/orders/{orderNumber}` *(full admin order details including customer details, shipping address, line items, and `allowedNextStatuses`)*
+  - `PATCH /api/admin/orders/{orderNumber}/status` *(validates strict lifecycle transitions under pessimistic row lock, restores stock once on unshipped cancellation without modifying verified or unpaid COD payment records, and never marks COD orders `PAID` on `DELIVERED`)*
 
 > **Security Notes:**
 > - Self-registration (`POST /api/auth/register`) always assigns `Role.CUSTOMER`; client-supplied roles are ignored.

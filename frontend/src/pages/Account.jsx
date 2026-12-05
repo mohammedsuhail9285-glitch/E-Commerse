@@ -96,13 +96,27 @@ export function Account() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           {isAdmin && (
-            <Link
-              to="/admin/products"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-brand-700"
-            >
-              Manage Products
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            <>
+              <Link
+                to="/admin/dashboard"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-brand-700"
+              >
+                Admin Dashboard
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+              <Link
+                to="/admin/orders"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                Manage Orders
+              </Link>
+              <Link
+                to="/admin/products"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                Manage Products
+              </Link>
+            </>
           )}
           <button
             type="button"

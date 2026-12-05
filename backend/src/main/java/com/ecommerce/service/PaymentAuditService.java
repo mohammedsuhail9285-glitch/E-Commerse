@@ -91,27 +91,7 @@ public class PaymentAuditService {
             return;
         }
 
-        Map<Long, Integer> restoreQuantities = new TreeMap<>();
-        for (OrderItem item : lockedOrder.getItems()) {
-            if (item.getProduct() != null && item.getProduct().getId() != null) {
-                restoreQuantities.merge(item.getProduct().getId(), item.getQuantity(), Integer::sum);
-            }
-        }
-
-        if (!restoreQuantities.isEmpty()) {
-            List<Long> sortedIds = List.copyOf(restoreQuantities.keySet());
-            List<Product> lockedProducts = productRepository.findAllByIdInForUpdate(sortedIds);
-            Map<Long, Product> productMap = lockedProducts.stream()
-                    .collect(Collectors.toMap(Product::getId, Function.identity()));
-            for (Long productId : sortedIds) {
-                Product product = productMap.get(productId);
-                if (product != null) {
-                    int current = product.getStockQuantity() == null ? 0 : product.getStockQuantity();
-                    product.setStockQuantity(current + restoreQuantities.get(productId));
-                }
-            }
-            productRepository.saveAll(lockedProducts);
-        }
+        restoreInventoryForOrder(lockedOrder);
 
         lockedOrder.setStatus(OrderStatus.CANCELLED);
         lockedOrder.setPaymentStatus(PaymentStatus.CANCELLED);
@@ -129,5 +109,35 @@ public class PaymentAuditService {
         if (!payments.isEmpty()) {
             paymentRepository.saveAll(payments);
         }
+    }
+
+    /**
+     * Locks product rows in ascending ID order and restores each order item's quantity once.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void restoreInventoryForOrder(Order lockedOrder) {
+        Map<Long, Integer> restoreQuantities = new TreeMap<>();
+        for (OrderItem item : lockedOrder.getItems()) {
+            if (item.getProduct() != null && item.getProduct().getId() != null) {
+                restoreQuantities.merge(item.getProduct().getId(), item.getQuantity(), Integer::sum);
+            }
+        }
+
+        if (restoreQuantities.isEmpty()) {
+            return;
+        }
+
+        List<Long> sortedIds = List.copyOf(restoreQuantities.keySet());
+        List<Product> lockedProducts = productRepository.findAllByIdInForUpdate(sortedIds);
+        Map<Long, Product> productMap = lockedProducts.stream()
+                .collect(Collectors.toMap(Product::getId, Function.identity()));
+        for (Long productId : sortedIds) {
+            Product product = productMap.get(productId);
+            if (product != null) {
+                int current = product.getStockQuantity() == null ? 0 : product.getStockQuantity();
+                product.setStockQuantity(current + restoreQuantities.get(productId));
+            }
+        }
+        productRepository.saveAll(lockedProducts);
     }
 }

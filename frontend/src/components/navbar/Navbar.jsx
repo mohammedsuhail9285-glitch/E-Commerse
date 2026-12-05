@@ -61,9 +61,17 @@ export function Navbar() {
               Find Order
             </NavLink>
             {isAdmin && (
-              <NavLink to="/admin/products" className={navLinkClasses}>
-                Manage Products
-              </NavLink>
+              <>
+                <NavLink to="/admin/dashboard" className={navLinkClasses}>
+                  Dashboard
+                </NavLink>
+                <NavLink to="/admin/orders" className={navLinkClasses}>
+                  Orders
+                </NavLink>
+                <NavLink to="/admin/products" className={navLinkClasses}>
+                  Products Admin
+                </NavLink>
+              </>
             )}
           </nav>
         </div>
@@ -202,13 +210,29 @@ export function Navbar() {
               Find Order
             </NavLink>
             {isAdmin && (
-              <NavLink
-                to="/admin/products"
-                onClick={() => setMobileMenuOpen(false)}
-                className={navLinkClasses}
-              >
-                Manage Products
-              </NavLink>
+              <>
+                <NavLink
+                  to="/admin/dashboard"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={navLinkClasses}
+                >
+                  Admin Dashboard
+                </NavLink>
+                <NavLink
+                  to="/admin/orders"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={navLinkClasses}
+                >
+                  Manage Orders
+                </NavLink>
+                <NavLink
+                  to="/admin/products"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={navLinkClasses}
+                >
+                  Manage Products
+                </NavLink>
+              </>
             )}
             <div className="my-1 border-t border-slate-100 pt-1">
               {isAuthenticated ? (

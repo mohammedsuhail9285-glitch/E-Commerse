@@ -39,8 +39,7 @@ public record CreateOrderRequest(
         ShippingAddressRequest shippingAddress,
 
         @NotEmpty(message = "Order must contain at least one item")
-        @Valid
-        List<OrderItemRequest> items,
+        List<@Valid OrderItemRequest> items,
 
         PaymentMethod paymentMethod
 ) {

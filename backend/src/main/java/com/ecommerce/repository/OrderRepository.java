@@ -2,12 +2,16 @@ package com.ecommerce.repository;
 
 import com.ecommerce.entity.Order;
 import com.ecommerce.entity.OrderStatus;
+import com.ecommerce.entity.PaymentMethod;
+import com.ecommerce.entity.PaymentStatus;
 import jakarta.persistence.LockModeType;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -15,7 +19,25 @@ import org.springframework.data.repository.query.Param;
 /**
  * Spring Data JPA repository for {@link Order} entities.
  */
-public interface OrderRepository extends JpaRepository<Order, Long> {
+public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecificationExecutor<Order> {
+
+    /**
+     * Projection for aggregate status counts computed directly in PostgreSQL.
+     */
+    interface OrderStatusCountProjection {
+        OrderStatus getStatus();
+
+        long getTotal();
+    }
+
+    /**
+     * Projection for aggregate payment method counts computed directly in PostgreSQL.
+     */
+    interface PaymentMethodCountProjection {
+        PaymentMethod getPaymentMethod();
+
+        long getTotal();
+    }
 
     @EntityGraph(attributePaths = {"items", "user"})
     Optional<Order> findByOrderNumberIgnoreCaseAndCustomerEmailIgnoreCase(
@@ -38,4 +60,17 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     Optional<Order> findByIdempotencyKey(String idempotencyKey);
 
     List<Order> findByUserIdOrderByCreatedAtDesc(Long userId);
+
+    @Query("SELECT o.status AS status, COUNT(o) AS total FROM Order o GROUP BY o.status")
+    List<OrderStatusCountProjection> countOrdersGroupedByStatus();
+
+    @Query("SELECT o.paymentMethod AS paymentMethod, COUNT(o) AS total FROM Order o GROUP BY o.paymentMethod")
+    List<PaymentMethodCountProjection> countOrdersGroupedByPaymentMethod();
+
+    long countByPaymentStatus(PaymentStatus paymentStatus);
+
+    @Query("SELECT COALESCE(SUM(o.totalAmount), 0) FROM Order o "
+            + "WHERE o.paymentStatus = com.ecommerce.entity.PaymentStatus.PAID "
+            + "AND o.status <> com.ecommerce.entity.OrderStatus.CANCELLED")
+    BigDecimal sumPaidOrderRevenue();
 }

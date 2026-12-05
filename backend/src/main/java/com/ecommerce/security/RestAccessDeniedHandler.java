@@ -1,7 +1,7 @@
 package com.ecommerce.security;
 
 import com.ecommerce.dto.ApiErrorResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -18,10 +18,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class RestAccessDeniedHandler implements AccessDeniedHandler {
 
-    private final ObjectMapper objectMapper;
+    private final JsonMapper jsonMapper;
 
-    public RestAccessDeniedHandler(ObjectMapper objectMapper) {
-        this.objectMapper = objectMapper;
+    public RestAccessDeniedHandler(JsonMapper jsonMapper) {
+        this.jsonMapper = jsonMapper;
     }
 
     @Override
@@ -39,6 +39,6 @@ public class RestAccessDeniedHandler implements AccessDeniedHandler {
                 "You do not have permission to access this resource.",
                 request.getRequestURI()
         );
-        objectMapper.writeValue(response.getOutputStream(), error);
+        jsonMapper.writeValue(response.getOutputStream(), error);
     }
 }

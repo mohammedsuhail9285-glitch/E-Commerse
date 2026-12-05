@@ -15,6 +15,7 @@ import Loading from '../components/common/Loading';
 import EmptyState from '../components/common/EmptyState';
 import AlertBanner from '../components/common/AlertBanner';
 import ConfirmDialog from '../components/common/ConfirmDialog';
+import AdminNav from '../components/admin/AdminNav';
 import ProductFormModal from '../components/admin/ProductFormModal';
 
 export function AdminProducts() {
@@ -183,6 +184,8 @@ export function AdminProducts() {
           Add Product
         </button>
       </div>
+
+      <AdminNav />
 
       <AlertBanner
         variant="info"
