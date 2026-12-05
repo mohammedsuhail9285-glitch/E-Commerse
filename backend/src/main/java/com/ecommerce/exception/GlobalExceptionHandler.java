@@ -15,10 +15,13 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Centralized REST exception handler that returns consistent, safe JSON error payloads
@@ -150,6 +153,40 @@ public class GlobalExceptionHandler {
     ) {
         String message = String.format("Invalid value for parameter '%s'.", ex.getName());
         return buildError(HttpStatus.BAD_REQUEST, message, request, null);
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiErrorResponse> handleMissingParameter(
+            MissingServletRequestParameterException ex,
+            HttpServletRequest request
+    ) {
+        String message = String.format("Required parameter '%s' is missing.", ex.getParameterName());
+        return buildError(HttpStatus.BAD_REQUEST, message, request, null);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiErrorResponse> handleMethodNotSupported(
+            HttpRequestMethodNotSupportedException ex,
+            HttpServletRequest request
+    ) {
+        String method = ex.getMethod();
+        String message = (method != null && !method.isBlank())
+                ? String.format("HTTP method '%s' is not supported for this endpoint.", method)
+                : "HTTP method is not supported for this endpoint.";
+        return buildError(HttpStatus.METHOD_NOT_ALLOWED, message, request, null);
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleNoResourceFound(
+            NoResourceFoundException ex,
+            HttpServletRequest request
+    ) {
+        return buildError(
+                HttpStatus.NOT_FOUND,
+                "The requested endpoint was not found.",
+                request,
+                null
+        );
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)

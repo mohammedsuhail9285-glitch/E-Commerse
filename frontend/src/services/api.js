@@ -1,6 +1,21 @@
 import axios from 'axios';
 
 const API_BASE_URL = import.meta.env?.VITE_API_BASE_URL || 'http://localhost:8080/api';
+export const DEFAULT_API_TIMEOUT_MS = 10000;
+
+/**
+ * Resolves the Axios request timeout from VITE_API_TIMEOUT_MS with a safe 10000 ms fallback.
+ */
+export function resolveApiTimeoutMs(rawTimeout = import.meta.env?.VITE_API_TIMEOUT_MS) {
+  if (rawTimeout === undefined || rawTimeout === null || String(rawTimeout).trim() === '') {
+    return DEFAULT_API_TIMEOUT_MS;
+  }
+  const parsed = Number(String(rawTimeout).trim());
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return DEFAULT_API_TIMEOUT_MS;
+  }
+  return Math.floor(parsed);
+}
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -8,7 +23,7 @@ const api = axios.create({
     'Content-Type': 'application/json',
   },
   withCredentials: true,
-  timeout: 10000,
+  timeout: resolveApiTimeoutMs(),
 });
 
 let unauthorizedHandler = null;

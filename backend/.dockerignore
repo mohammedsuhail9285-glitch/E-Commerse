@@ -1,0 +1,40 @@
+# Environment and credential files
+.env
+.env.*
+*.env
+.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+secrets/
+
+# Build outputs and logs
+target/
+*.jar
+*.war
+*.log
+
+# Version control
+.git/
+.gitignore
+
+# IDE and OS artifacts
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Local temporary and scratch files
+tmp/
+temp/
+scratch/
+*.tmp
+
+# Docker files
+Dockerfile
+.dockerignore

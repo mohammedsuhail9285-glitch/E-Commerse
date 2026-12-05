@@ -1,0 +1,64 @@
+package com.ecommerce.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+class ProductionConfigTest {
+
+    private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+            .withInitializer(new ConfigDataApplicationContextInitializer());
+
+    @Test
+    void serverPortFollowsPortThenServerPortThen8080Priority() {
+        contextRunner.run(context ->
+                assertThat(context.getEnvironment().getProperty("server.port")).isEqualTo("8080")
+        );
+
+        contextRunner
+                .withPropertyValues("SERVER_PORT=9090")
+                .run(context ->
+                        assertThat(context.getEnvironment().getProperty("server.port")).isEqualTo("9090")
+                );
+
+        contextRunner
+                .withPropertyValues("PORT=10000", "SERVER_PORT=9090")
+                .run(context ->
+                        assertThat(context.getEnvironment().getProperty("server.port")).isEqualTo("10000")
+                );
+    }
+
+    @Test
+    void prodProfileAppliesCrossSiteHttpsCookieAndPersistentJwtDefaults() {
+        contextRunner
+                .withPropertyValues("spring.profiles.active=prod")
+                .run(context -> {
+                    assertThat(context.getEnvironment().getProperty("app.security.jwt.cookie-secure")).isEqualTo("true");
+                    assertThat(context.getEnvironment().getProperty("app.security.jwt.cookie-same-site")).isEqualTo("None");
+                    assertThat(context.getEnvironment().getProperty("app.security.jwt.require-persistent-secret"))
+                            .isEqualTo("true");
+                });
+    }
+
+    @Test
+    void orderSequenceInitializerCanBeDisabledViaAppOrdersSequenceInit() {
+        contextRunner
+                .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
+                .withUserConfiguration(OrderSequenceInitializer.class)
+                .run(context ->
+                        assertThat(context).hasSingleBean(OrderSequenceInitializer.class)
+                );
+
+        contextRunner
+                .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
+                .withPropertyValues("APP_ORDERS_SEQUENCE_INIT=false")
+                .withUserConfiguration(OrderSequenceInitializer.class)
+                .run(context ->
+                        assertThat(context).doesNotHaveBean(OrderSequenceInitializer.class)
+                );
+    }
+}

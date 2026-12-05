@@ -1,0 +1,11 @@
+spring:
+  datasource:
+    hikari:
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:20000}
+
+app:
+  security:
+    jwt:
+      cookie-secure: ${JWT_COOKIE_SECURE:true}
+      cookie-same-site: ${JWT_COOKIE_SAME_SITE:None}
+      require-persistent-secret: ${JWT_REQUIRE_PERSISTENT_SECRET:true}
