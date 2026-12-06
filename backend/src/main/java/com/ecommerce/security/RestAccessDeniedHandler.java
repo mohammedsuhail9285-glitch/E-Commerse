@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.stereotype.Component;
 
 /**
@@ -32,11 +33,14 @@ public class RestAccessDeniedHandler implements AccessDeniedHandler {
     ) throws IOException {
         response.setStatus(HttpStatus.FORBIDDEN.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        String message = (accessDeniedException instanceof CsrfException)
+                ? "Invalid or missing security token. Please refresh the page and try again."
+                : "You do not have permission to access this resource.";
         ApiErrorResponse error = new ApiErrorResponse(
                 Instant.now(),
                 HttpStatus.FORBIDDEN.value(),
                 HttpStatus.FORBIDDEN.getReasonPhrase(),
-                "You do not have permission to access this resource.",
+                message,
                 request.getRequestURI()
         );
         jsonMapper.writeValue(response.getOutputStream(), error);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AuthContext } from './authContextInstance';
-import { setUnauthorizedHandler } from '../services/api';
+import { clearCsrfToken, fetchCsrfToken, setUnauthorizedHandler } from '../services/api';
 import {
   fetchCurrentUser,
   loginUser,
@@ -27,6 +27,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     refreshUser();
+    fetchCsrfToken().catch(() => null);
   }, [refreshUser]);
 
   useEffect(() => {
@@ -38,12 +39,14 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (credentials) => {
     const authData = await loginUser(credentials);
+    await fetchCsrfToken(true).catch(() => null);
     setUser(authData.user);
     return authData.user;
   }, []);
 
   const register = useCallback(async (payload) => {
     const authData = await registerCustomer(payload);
+    await fetchCsrfToken(true).catch(() => null);
     setUser(authData.user);
     return authData.user;
   }, []);
@@ -52,6 +55,7 @@ export function AuthProvider({ children }) {
     try {
       await logoutUser();
     } finally {
+      clearCsrfToken();
       setUser(null);
     }
   }, []);

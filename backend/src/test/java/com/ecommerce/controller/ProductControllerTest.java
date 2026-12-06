@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -113,6 +114,7 @@ class ProductControllerTest {
                 """;
 
         mockMvc.perform(post("/api/products")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isCreated())
@@ -136,6 +138,7 @@ class ProductControllerTest {
                 """;
 
         mockMvc.perform(post("/api/products")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(invalidPayload))
                 .andExpect(status().isBadRequest())
@@ -164,6 +167,7 @@ class ProductControllerTest {
                 """;
 
         mockMvc.perform(post("/api/products")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isConflict())
@@ -190,6 +194,7 @@ class ProductControllerTest {
                 """;
 
         mockMvc.perform(put("/api/products/2")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isOk())
@@ -202,7 +207,7 @@ class ProductControllerTest {
         ProductResponse deactivated = sampleResponse(2L, "Keyboard Pro", "ELC-02", false);
         when(productService.deactivateProduct(2L)).thenReturn(deactivated);
 
-        mockMvc.perform(delete("/api/products/2"))
+        mockMvc.perform(delete("/api/products/2").with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.active").value(false));
     }
@@ -223,16 +228,18 @@ class ProductControllerTest {
                 """;
 
         mockMvc.perform(post("/api/products")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(put("/api/products/2")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(delete("/api/products/2"))
+        mockMvc.perform(delete("/api/products/2").with(csrf()))
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(get("/api/products").param("includeInactive", "true"))

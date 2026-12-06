@@ -41,7 +41,23 @@ class ProductionConfigTest {
                     assertThat(context.getEnvironment().getProperty("app.security.jwt.cookie-same-site")).isEqualTo("None");
                     assertThat(context.getEnvironment().getProperty("app.security.jwt.require-persistent-secret"))
                             .isEqualTo("true");
+                    assertThat(context.getEnvironment().getProperty("server.forward-headers-strategy"))
+                            .isEqualTo("native");
+                    assertThat(context.getEnvironment().getProperty("server.tomcat.remoteip.remote-ip-header"))
+                            .isEqualTo("X-Forwarded-For");
+                    assertThat(context.getEnvironment().getProperty("server.tomcat.remoteip.protocol-header"))
+                            .isEqualTo("X-Forwarded-Proto");
+                    assertThat(context.getEnvironment().getProperty("server.tomcat.remoteip.internal-proxies"))
+                            .contains("10\\.\\d{1,3}");
                 });
+    }
+
+    @Test
+    void defaultProfileDoesNotTrustForwardedHeadersByDefault() {
+        contextRunner.run(context -> {
+            assertThat(context.getEnvironment().getProperty("server.forward-headers-strategy")).isEqualTo("none");
+            assertThat(context.getEnvironment().getProperty("app.security.rate-limit.enabled")).isEqualTo("true");
+        });
     }
 
     @Test

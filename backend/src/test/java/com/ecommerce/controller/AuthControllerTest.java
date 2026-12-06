@@ -3,6 +3,7 @@ package com.ecommerce.controller;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -76,6 +77,7 @@ class AuthControllerTest {
                 """;
 
         mockMvc.perform(post("/api/auth/register")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isCreated())
@@ -94,6 +96,7 @@ class AuthControllerTest {
                 .thenThrow(new DuplicateResourceException("An account with this email address already exists."));
 
         mockMvc.perform(post("/api/auth/register")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -106,6 +109,7 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.status").value(409));
 
         mockMvc.perform(post("/api/auth/register")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -131,6 +135,7 @@ class AuthControllerTest {
         );
 
         mockMvc.perform(post("/api/auth/login")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "email": "ananya@example.com", "password": "StrongPassword123" }
@@ -142,6 +147,7 @@ class AuthControllerTest {
         when(authService.login(any())).thenThrow(new BadCredentialsException("Invalid email or password."));
 
         mockMvc.perform(post("/api/auth/login")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "email": "ananya@example.com", "password": "WrongPassword" }

@@ -21,6 +21,7 @@ spring:
 
 server:
   port: ${PORT:${SERVER_PORT:8080}}
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
 
 app:
   cors:
@@ -35,6 +36,14 @@ app:
       cookie-secure: ${JWT_COOKIE_SECURE:false}
       cookie-same-site: ${JWT_COOKIE_SAME_SITE:Lax}
       require-persistent-secret: ${JWT_REQUIRE_PERSISTENT_SECRET:false}
+    rate-limit:
+      enabled: ${RATE_LIMIT_ENABLED:true}
+      window-seconds: ${RATE_LIMIT_WINDOW_SECONDS:60}
+      max-buckets: ${RATE_LIMIT_MAX_BUCKETS:10000}
+      login-max-requests: ${RATE_LIMIT_LOGIN_MAX:10}
+      register-max-requests: ${RATE_LIMIT_REGISTER_MAX:5}
+      order-lookup-max-requests: ${RATE_LIMIT_ORDER_LOOKUP_MAX:15}
+      checkout-payment-max-requests: ${RATE_LIMIT_CHECKOUT_PAYMENT_MAX:15}
     bootstrap-admin:
       email: ${ADMIN_BOOTSTRAP_EMAIL:}
       password: ${ADMIN_BOOTSTRAP_PASSWORD:}

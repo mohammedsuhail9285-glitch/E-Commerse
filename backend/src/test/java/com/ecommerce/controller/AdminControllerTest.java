@@ -2,6 +2,7 @@ package com.ecommerce.controller;
 
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -87,6 +88,7 @@ class AdminControllerTest {
                 .andExpect(status().isForbidden());
         mockMvc.perform(patch("/api/admin/orders/SHOP-2026-000001/status")
                         .with(user(customer))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"CONFIRMED\"}"))
                 .andExpect(status().isForbidden());
@@ -203,6 +205,7 @@ class AdminControllerTest {
 
         mockMvc.perform(patch("/api/admin/orders/SHOP-2026-000001/status")
                         .with(user(admin))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"CONFIRMED\"}"))
                 .andExpect(status().isOk())
@@ -211,6 +214,7 @@ class AdminControllerTest {
 
         mockMvc.perform(patch("/api/admin/orders/SHOP-2026-000001/status")
                         .with(user(admin))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"DELIVERED\"}"))
                 .andExpect(status().isBadRequest())
@@ -218,6 +222,7 @@ class AdminControllerTest {
 
         mockMvc.perform(patch("/api/admin/orders/SHOP-2026-000001/status")
                         .with(user(admin))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest())
