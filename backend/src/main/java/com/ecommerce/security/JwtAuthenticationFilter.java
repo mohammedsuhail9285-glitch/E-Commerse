@@ -71,10 +71,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 Claims claims = jwtService.parseAndValidate(token);
                 String jti = claims.getId();
                 String email = claims.getSubject();
+                Long tokenVersion = jwtService.extractTokenVersion(claims);
 
-                if (email != null && !tokenRevocationService.isRevoked(jti)) {
+                if (email != null && tokenVersion != null && !tokenRevocationService.isRevoked(jti)) {
                     UserDetails userDetails = userDetailsService.loadUserByUsername(email);
-                    if (userDetails.isEnabled()) {
+                    boolean versionMatches = !(userDetails instanceof ShopSphereUserDetails shopUser)
+                            || tokenVersion.longValue() == shopUser.getTokenVersion();
+                    if (userDetails.isEnabled() && versionMatches) {
                         UsernamePasswordAuthenticationToken authentication =
                                 new UsernamePasswordAuthenticationToken(
                                         userDetails,

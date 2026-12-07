@@ -282,6 +282,29 @@ class CsrfProtectionTest {
                         .content("{\"status\":\"CONFIRMED\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CONFIRMED"));
+
+        // Admin password rotation: rejected without CSRF, allowed with CSRF
+        String changePasswordPayload = """
+                {
+                  "currentPassword": "OldPassword!2026",
+                  "newPassword": "NewPassword!2026",
+                  "confirmPassword": "NewPassword!2026"
+                }
+                """;
+        mockMvc.perform(post("/api/admin/account/change-password")
+                        .cookie(adminAuthCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(changePasswordPayload))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/admin/account/change-password")
+                        .cookie(adminAuthCookie, csrf.cookie())
+                        .header(csrf.headerName(), csrf.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(changePasswordPayload))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Max-Age=0")))
+                .andExpect(jsonPath("$.reauthenticationRequired").value(true));
     }
 
     @Test

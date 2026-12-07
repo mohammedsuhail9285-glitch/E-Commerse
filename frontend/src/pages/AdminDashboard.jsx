@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Banknote,
@@ -20,7 +20,9 @@ import {
 } from '../services/adminService';
 import { formatPaymentMethodLabel } from '../services/orderService';
 import { formatINR } from '../utils/formatCurrency';
+import { useAuth } from '../hooks/useAuth';
 import AdminNav from '../components/admin/AdminNav';
+import AdminChangePasswordSection from '../components/admin/AdminChangePasswordSection';
 import { OrderStatusBadge, PaymentStatusBadge } from '../components/admin/OrderStatusBadge';
 import Loading from '../components/common/Loading';
 import AlertBanner from '../components/common/AlertBanner';
@@ -47,6 +49,7 @@ export function AdminDashboardView({
   loading = false,
   error = '',
   onRefresh,
+  onPasswordChanged,
 }) {
   const safeStats = stats || {
     totalOrders: 0,
@@ -398,11 +401,15 @@ export function AdminDashboardView({
           </div>
         </>
       )}
+
+      <AdminChangePasswordSection onPasswordChanged={onPasswordChanged} />
     </div>
   );
 }
 
 export function AdminDashboard() {
+  const navigate = useNavigate();
+  const { invalidateLocalSession } = useAuth();
   const [stats, setStats] = useState(null);
   const [recentOrders, setRecentOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -430,6 +437,24 @@ export function AdminDashboard() {
     loadDashboard();
   }, [loadDashboard]);
 
+  const handlePasswordChanged = useCallback(
+    (result) => {
+      const notice =
+        result?.message ||
+        'Password changed successfully. Please sign in again with your new password.';
+      invalidateLocalSession();
+      navigate('/login', {
+        replace: true,
+        state: {
+          notice,
+          noticeVariant: 'success',
+          from: '/admin/dashboard',
+        },
+      });
+    },
+    [invalidateLocalSession, navigate]
+  );
+
   return (
     <AdminDashboardView
       stats={stats}
@@ -437,6 +462,7 @@ export function AdminDashboard() {
       loading={loading}
       error={error}
       onRefresh={loadDashboard}
+      onPasswordChanged={handlePasswordChanged}
     />
   );
 }

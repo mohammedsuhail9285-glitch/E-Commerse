@@ -2,6 +2,7 @@ package com.ecommerce.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -65,9 +66,12 @@ class ProductionConfigTest {
         contextRunner
                 .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
                 .withUserConfiguration(OrderSequenceInitializer.class)
-                .run(context ->
-                        assertThat(context).hasSingleBean(OrderSequenceInitializer.class)
-                );
+                .run(context -> {
+                    assertThat(context).hasSingleBean(OrderSequenceInitializer.class);
+                    JdbcTemplate template = context.getBean(JdbcTemplate.class);
+                    context.getBean(OrderSequenceInitializer.class).run();
+                    verify(template).execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version BIGINT NOT NULL DEFAULT 0");
+                });
 
         contextRunner
                 .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))

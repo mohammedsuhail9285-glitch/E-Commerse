@@ -73,7 +73,8 @@ import tools.jackson.databind.json.JsonMapper;
         "app.security.rate-limit.login-max-requests=2",
         "app.security.rate-limit.register-max-requests=2",
         "app.security.rate-limit.order-lookup-max-requests=2",
-        "app.security.rate-limit.checkout-payment-max-requests=2"
+        "app.security.rate-limit.checkout-payment-max-requests=2",
+        "app.security.rate-limit.password-change-max-requests=2"
 })
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class RateLimitingFilterTest {
@@ -233,6 +234,29 @@ class RateLimitingFilterTest {
                             .content("{\"event\":\"payment.captured\"}"))
                     .andExpect(status().isOk());
         }
+
+        // Admin password change attempts are also rate limited
+        String changePasswordPayload = """
+                {
+                  "currentPassword": "OldPassword!2026",
+                  "newPassword": "NewPassword!2026",
+                  "confirmPassword": "NewPassword!2026"
+                }
+                """;
+        for (int i = 0; i < 2; i++) {
+            mockMvc.perform(post("/api/admin/account/change-password")
+                            .with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(changePasswordPayload))
+                    .andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(post("/api/admin/account/change-password")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(changePasswordPayload))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
+                .andExpect(jsonPath("$.message").value("Too many password change attempts. Please wait a moment and try again."));
     }
 
     @Test

@@ -24,6 +24,7 @@ public class OrderSequenceInitializer implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
+        jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version BIGINT NOT NULL DEFAULT 0");
         jdbcTemplate.execute("CREATE SEQUENCE IF NOT EXISTS order_number_seq START WITH 1 INCREMENT BY 1");
         jdbcTemplate.execute("ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check");
         jdbcTemplate.execute(
@@ -51,6 +52,6 @@ public class OrderSequenceInitializer implements CommandLineRunner {
                 "ALTER TABLE payments ADD CONSTRAINT payments_payment_method_check "
                         + "CHECK (payment_method IS NULL OR payment_method IN ('COD', 'RAZORPAY'))"
         );
-        log.debug("Verified PostgreSQL sequence order_number_seq and order/payment constraints.");
+        log.debug("Verified PostgreSQL users.token_version, order_number_seq, and order/payment constraints.");
     }
 }

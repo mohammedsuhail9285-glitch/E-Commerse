@@ -19,6 +19,7 @@ export function Login() {
   const [showPassword, setShowPassword] = useState(false);
 
   const rawNotice = location.state?.notice || '';
+  const noticeVariant = location.state?.noticeVariant || 'info';
   const notice = rawNotice && rawNotice !== dismissedNotice ? rawNotice : '';
   const redirectFrom = location.state?.from;
 
@@ -100,7 +101,7 @@ export function Login() {
 
       {notice && (
         <AlertBanner
-          variant="info"
+          variant={noticeVariant}
           message={notice}
           onDismiss={() => setDismissedNotice(rawNotice)}
         />

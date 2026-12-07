@@ -44,6 +44,7 @@ app:
       register-max-requests: ${RATE_LIMIT_REGISTER_MAX:5}
       order-lookup-max-requests: ${RATE_LIMIT_ORDER_LOOKUP_MAX:15}
       checkout-payment-max-requests: ${RATE_LIMIT_CHECKOUT_PAYMENT_MAX:15}
+      password-change-max-requests: ${RATE_LIMIT_PASSWORD_CHANGE_MAX:5}
     bootstrap-admin:
       email: ${ADMIN_BOOTSTRAP_EMAIL:}
       password: ${ADMIN_BOOTSTRAP_PASSWORD:}

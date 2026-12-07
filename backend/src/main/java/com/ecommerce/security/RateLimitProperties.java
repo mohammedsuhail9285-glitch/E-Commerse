@@ -1,5 +1,6 @@
 package com.ecommerce.security;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -16,7 +17,30 @@ public class RateLimitProperties {
     private final int registerMaxRequests;
     private final int orderLookupMaxRequests;
     private final int checkoutPaymentMaxRequests;
+    private final int passwordChangeMaxRequests;
 
+    public RateLimitProperties(
+            boolean enabled,
+            int windowSeconds,
+            int maxBuckets,
+            int loginMaxRequests,
+            int registerMaxRequests,
+            int orderLookupMaxRequests,
+            int checkoutPaymentMaxRequests
+    ) {
+        this(
+                enabled,
+                windowSeconds,
+                maxBuckets,
+                loginMaxRequests,
+                registerMaxRequests,
+                orderLookupMaxRequests,
+                checkoutPaymentMaxRequests,
+                5
+        );
+    }
+
+    @Autowired
     public RateLimitProperties(
             @Value("${app.security.rate-limit.enabled:true}") boolean enabled,
             @Value("${app.security.rate-limit.window-seconds:60}") int windowSeconds,
@@ -24,7 +48,8 @@ public class RateLimitProperties {
             @Value("${app.security.rate-limit.login-max-requests:10}") int loginMaxRequests,
             @Value("${app.security.rate-limit.register-max-requests:5}") int registerMaxRequests,
             @Value("${app.security.rate-limit.order-lookup-max-requests:15}") int orderLookupMaxRequests,
-            @Value("${app.security.rate-limit.checkout-payment-max-requests:15}") int checkoutPaymentMaxRequests
+            @Value("${app.security.rate-limit.checkout-payment-max-requests:15}") int checkoutPaymentMaxRequests,
+            @Value("${app.security.rate-limit.password-change-max-requests:5}") int passwordChangeMaxRequests
     ) {
         this.enabled = enabled;
         this.windowSeconds = Math.max(1, windowSeconds);
@@ -33,10 +58,11 @@ public class RateLimitProperties {
         this.registerMaxRequests = Math.max(1, registerMaxRequests);
         this.orderLookupMaxRequests = Math.max(1, orderLookupMaxRequests);
         this.checkoutPaymentMaxRequests = Math.max(1, checkoutPaymentMaxRequests);
+        this.passwordChangeMaxRequests = Math.max(1, passwordChangeMaxRequests);
     }
 
     public static RateLimitProperties defaults() {
-        return new RateLimitProperties(true, 60, 10000, 10, 5, 15, 15);
+        return new RateLimitProperties(true, 60, 10000, 10, 5, 15, 15, 5);
     }
 
     public boolean isEnabled() {
@@ -65,5 +91,9 @@ public class RateLimitProperties {
 
     public int getCheckoutPaymentMaxRequests() {
         return checkoutPaymentMaxRequests;
+    }
+
+    public int getPasswordChangeMaxRequests() {
+        return passwordChangeMaxRequests;
     }
 }

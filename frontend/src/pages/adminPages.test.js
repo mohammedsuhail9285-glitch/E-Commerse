@@ -68,6 +68,12 @@ test('AdminDashboardView renders KPI statistics cards, status breakdown, and rec
   assert.match(html, /SHOP-2026-000101/);
   assert.match(html, /ananya@example\.com/);
   assert.match(html, /View Details/);
+  assert.match(html, /Change Administrator Password/);
+  assert.match(html, /Current Password/);
+  assert.match(html, /New Password/);
+  assert.match(html, /Confirm New Password/);
+  assert.match(html, /Update Password/);
+  assert.match(html, /Password Security Policy/);
 });
 
 test('AdminDashboardView renders loading and error states cleanly', () => {

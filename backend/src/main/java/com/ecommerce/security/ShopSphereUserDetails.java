@@ -33,6 +33,10 @@ public class ShopSphereUserDetails implements UserDetails {
         return user.getRole();
     }
 
+    public long getTokenVersion() {
+        return user.getTokenVersion();
+    }
+
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
         return authorities;

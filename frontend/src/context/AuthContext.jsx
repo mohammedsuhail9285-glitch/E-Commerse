@@ -60,6 +60,11 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const invalidateLocalSession = useCallback(() => {
+    clearCsrfToken();
+    setUser(null);
+  }, []);
+
   const value = useMemo(
     () => ({
       user,
@@ -70,9 +75,10 @@ export function AuthProvider({ children }) {
       login,
       register,
       logout,
+      invalidateLocalSession,
       refreshUser,
     }),
-    [user, loading, login, register, logout, refreshUser]
+    [user, loading, login, register, logout, invalidateLocalSession, refreshUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

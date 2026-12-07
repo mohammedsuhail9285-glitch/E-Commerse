@@ -51,6 +51,9 @@ public class User {
     @Column(name = "active", nullable = false)
     private Boolean active = Boolean.TRUE;
 
+    @Column(name = "token_version", nullable = false, columnDefinition = "BIGINT NOT NULL DEFAULT 0")
+    private Long tokenVersion = 0L;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -116,6 +119,18 @@ public class User {
 
     public void setActive(Boolean active) {
         this.active = active;
+    }
+
+    public Long getTokenVersion() {
+        return tokenVersion != null ? tokenVersion : 0L;
+    }
+
+    public void setTokenVersion(Long tokenVersion) {
+        this.tokenVersion = (tokenVersion != null && tokenVersion >= 0L) ? tokenVersion : 0L;
+    }
+
+    public void incrementTokenVersion() {
+        this.tokenVersion = getTokenVersion() + 1L;
     }
 
     public Instant getCreatedAt() {

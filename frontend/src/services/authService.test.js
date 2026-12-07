@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import api from './api.js';
 import {
+  changeAdminPassword,
+  evaluateAdminPasswordPolicy,
   extractApiError,
   fetchCurrentUser,
   fetchMyOrderDetails,
@@ -9,6 +11,7 @@ import {
   loginUser,
   logoutUser,
   registerCustomer,
+  validateChangePasswordForm,
   validateLoginForm,
   validateRegisterForm,
 } from './authService.js';
@@ -110,6 +113,113 @@ test('authService error handling maps 401 and 403 API payloads cleanly', async (
       assert.equal(parsed.message, 'Invalid email or password.');
       return true;
     });
+  } finally {
+    api.post = originalPost;
+  }
+});
+
+test('validateChangePasswordForm and evaluateAdminPasswordPolicy enforce admin password security rules', () => {
+  const weak = evaluateAdminPasswordPolicy('weakpass');
+  assert.equal(weak.isValid, false);
+  assert.equal(weak.minLength, false);
+  assert.equal(weak.hasUppercase, false);
+  assert.equal(weak.hasDigit, false);
+  assert.equal(weak.hasSpecial, false);
+
+  const strong = evaluateAdminPasswordPolicy('RotatedAdmin!2026');
+  assert.equal(strong.isValid, true);
+
+  const emptyErrors = validateChangePasswordForm({
+    currentPassword: '',
+    newPassword: 'short',
+    confirmPassword: 'different',
+  });
+  assert.equal(emptyErrors.currentPassword, 'Current password is required.');
+  assert.equal(emptyErrors.newPassword, 'New password must be at least 12 characters long.');
+  assert.equal(emptyErrors.confirmPassword, 'Passwords do not match.');
+
+  const weakCategoryErrors = validateChangePasswordForm({
+    currentPassword: 'CurrentAdmin!2026',
+    newPassword: 'alllowercasepassword12',
+    confirmPassword: 'alllowercasepassword12',
+  });
+  assert.equal(
+    weakCategoryErrors.newPassword,
+    'New password must include uppercase, lowercase, number, and special characters.'
+  );
+
+  const samePasswordErrors = validateChangePasswordForm({
+    currentPassword: 'CurrentAdmin!2026',
+    newPassword: 'CurrentAdmin!2026',
+    confirmPassword: 'CurrentAdmin!2026',
+  });
+  assert.equal(
+    samePasswordErrors.newPassword,
+    'New password must be different from your current password.'
+  );
+
+  assert.deepEqual(
+    validateChangePasswordForm({
+      currentPassword: 'CurrentAdmin!2026',
+      newPassword: 'RotatedAdmin!2026',
+      confirmPassword: 'RotatedAdmin!2026',
+    }),
+    {}
+  );
+});
+
+test('changeAdminPassword posts to admin password rotation endpoint and propagates API errors', async () => {
+  const originalPost = api.post;
+  const recorded = [];
+
+  try {
+    api.post = async (url, body) => {
+      recorded.push({ url, body });
+      return {
+        data: {
+          message: 'Password changed successfully. Please sign in again with your new password.',
+          reauthenticationRequired: true,
+        },
+      };
+    };
+
+    const result = await changeAdminPassword({
+      currentPassword: 'CurrentAdmin!2026',
+      newPassword: 'RotatedAdmin!2026',
+      confirmPassword: 'RotatedAdmin!2026',
+    });
+
+    assert.equal(result.reauthenticationRequired, true);
+    assert.deepEqual(recorded, [
+      {
+        url: '/admin/account/change-password',
+        body: {
+          currentPassword: 'CurrentAdmin!2026',
+          newPassword: 'RotatedAdmin!2026',
+          confirmPassword: 'RotatedAdmin!2026',
+        },
+      },
+    ]);
+
+    api.post = async () => {
+      const err = new Error('Bad Request');
+      err.response = { status: 400, data: { message: 'Current password is incorrect.' } };
+      throw err;
+    };
+
+    await assert.rejects(
+      () =>
+        changeAdminPassword({
+          currentPassword: 'WrongPassword!2026',
+          newPassword: 'RotatedAdmin!2026',
+          confirmPassword: 'RotatedAdmin!2026',
+        }),
+      (err) => {
+        const parsed = extractApiError(err, 'Fallback');
+        assert.equal(parsed.message, 'Current password is incorrect.');
+        return true;
+      }
+    );
   } finally {
     api.post = originalPost;
   }

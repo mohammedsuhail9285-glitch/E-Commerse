@@ -3,6 +3,76 @@ import { extractApiError } from './productService.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_ALLOWED_PATTERN = /^[0-9+\-()\s]{7,20}$/;
+const MIN_ADMIN_PASSWORD_LENGTH = 12;
+const MAX_BCRYPT_BYTES = 72;
+const UTF8_ENCODER = new TextEncoder();
+
+/**
+ * Evaluates strong password criteria for administrator password rotation.
+ */
+export function evaluateAdminPasswordPolicy(password = '') {
+  const value = typeof password === 'string' ? password : '';
+  const byteLength = UTF8_ENCODER.encode(value).length;
+  const minLength = value.length >= MIN_ADMIN_PASSWORD_LENGTH;
+  const maxBytes = byteLength <= MAX_BCRYPT_BYTES;
+  const noEdgeSpaces = value.length > 0 && value.trim() === value;
+  const hasUppercase = /[A-Z]/.test(value);
+  const hasLowercase = /[a-z]/.test(value);
+  const hasDigit = /\d/.test(value);
+  const hasSpecial = /[^A-Za-z0-9\s]/.test(value);
+
+  return {
+    minLength,
+    maxBytes,
+    noEdgeSpaces,
+    hasUppercase,
+    hasLowercase,
+    hasDigit,
+    hasSpecial,
+    isValid:
+      minLength && maxBytes && noEdgeSpaces && hasUppercase && hasLowercase && hasDigit && hasSpecial,
+  };
+}
+
+/**
+ * Validates administrator password rotation inputs on the client.
+ */
+export function validateChangePasswordForm(values = {}) {
+  const errors = {};
+  const currentPassword = typeof values.currentPassword === 'string' ? values.currentPassword : '';
+  const newPassword = typeof values.newPassword === 'string' ? values.newPassword : '';
+  const confirmPassword = typeof values.confirmPassword === 'string' ? values.confirmPassword : '';
+
+  if (!currentPassword.trim()) {
+    errors.currentPassword = 'Current password is required.';
+  } else if (UTF8_ENCODER.encode(currentPassword).length > MAX_BCRYPT_BYTES) {
+    errors.currentPassword = 'Current password must not exceed 72 characters.';
+  }
+
+  const policy = evaluateAdminPasswordPolicy(newPassword);
+  if (!newPassword) {
+    errors.newPassword = 'New password is required.';
+  } else if (!policy.minLength) {
+    errors.newPassword = 'New password must be at least 12 characters long.';
+  } else if (!policy.maxBytes) {
+    errors.newPassword = 'New password must not exceed 72 UTF-8 bytes.';
+  } else if (!policy.noEdgeSpaces) {
+    errors.newPassword = 'New password must not start or end with spaces.';
+  } else if (!policy.hasUppercase || !policy.hasLowercase || !policy.hasDigit || !policy.hasSpecial) {
+    errors.newPassword =
+      'New password must include uppercase, lowercase, number, and special characters.';
+  } else if (currentPassword && newPassword === currentPassword) {
+    errors.newPassword = 'New password must be different from your current password.';
+  }
+
+  if (!confirmPassword) {
+    errors.confirmPassword = 'Please confirm your new password.';
+  } else if (confirmPassword !== newPassword) {
+    errors.confirmPassword = 'Passwords do not match.';
+  }
+
+  return errors;
+}
 
 /**
  * Validates customer login inputs on the client.
@@ -104,6 +174,15 @@ export async function fetchMyOrders() {
 
 export async function fetchMyOrderDetails(orderNumber) {
   const response = await api.get(`/orders/my-orders/${encodeURIComponent(orderNumber.trim())}`);
+  return response.data;
+}
+
+export async function changeAdminPassword({ currentPassword, newPassword, confirmPassword }) {
+  const response = await api.post('/admin/account/change-password', {
+    currentPassword,
+    newPassword,
+    confirmPassword,
+  });
   return response.data;
 }
 

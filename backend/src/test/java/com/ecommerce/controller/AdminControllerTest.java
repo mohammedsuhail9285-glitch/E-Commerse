@@ -1,11 +1,18 @@
 package com.ecommerce.controller;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -32,6 +39,7 @@ import com.ecommerce.security.ShopSphereUserDetailsService;
 import com.ecommerce.security.TokenRevocationService;
 import com.ecommerce.service.AdminDashboardService;
 import com.ecommerce.service.AdminOrderService;
+import com.ecommerce.service.AuthService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -39,6 +47,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -64,6 +73,9 @@ class AdminControllerTest {
     private AdminOrderService adminOrderService;
 
     @MockitoBean
+    private AuthService authService;
+
+    @MockitoBean
     private ShopSphereUserDetailsService userDetailsService;
 
     @Test
@@ -78,6 +90,16 @@ class AdminControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"CONFIRMED\"}"))
                 .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/admin/account/change-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "currentPassword": "OldPassword!123",
+                                  "newPassword": "NewPassword!123",
+                                  "confirmPassword": "NewPassword!123"
+                                }
+                                """))
+                .andExpect(status().isUnauthorized());
 
         // CUSTOMER role -> 403
         mockMvc.perform(get("/api/admin/dashboard/stats").with(user(customer)))
@@ -91,6 +113,18 @@ class AdminControllerTest {
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"CONFIRMED\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/admin/account/change-password")
+                        .with(user(customer))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "currentPassword": "OldPassword!123",
+                                  "newPassword": "NewPassword!123",
+                                  "confirmPassword": "NewPassword!123"
+                                }
+                                """))
                 .andExpect(status().isForbidden());
     }
 
@@ -227,6 +261,65 @@ class AdminControllerTest {
                         .content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.validationErrors.status").exists());
+    }
+
+    @Test
+    void adminChangePasswordClearsAuthCookieAndHandlesValidationAndErrors() throws Exception {
+        ShopSphereUserDetails admin = principalFor(1L, "admin@example.com", Role.ADMIN);
+
+        doNothing().when(authService).changeAdminPassword(eq("admin@example.com"), any(), any());
+
+        mockMvc.perform(post("/api/admin/account/change-password")
+                        .with(user(admin))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "currentPassword": "OldAdminPass!2026",
+                                  "newPassword": "NewAdminPass!2026",
+                                  "confirmPassword": "NewAdminPass!2026"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("shopsphere_auth=")))
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Max-Age=0")))
+                .andExpect(jsonPath("$.reauthenticationRequired").value(true))
+                .andExpect(jsonPath("$.message").value("Password changed successfully. Please sign in again with your new password."));
+
+        verify(authService).changeAdminPassword(eq("admin@example.com"), any(), any());
+
+        mockMvc.perform(post("/api/admin/account/change-password")
+                        .with(user(admin))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "currentPassword": "",
+                                  "newPassword": "short",
+                                  "confirmPassword": ""
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.currentPassword").exists())
+                .andExpect(jsonPath("$.validationErrors.newPassword").exists())
+                .andExpect(jsonPath("$.validationErrors.confirmPassword").exists());
+
+        doThrow(new BadRequestException("Current password is incorrect."))
+                .when(authService).changeAdminPassword(eq("admin@example.com"), any(), any());
+
+        mockMvc.perform(post("/api/admin/account/change-password")
+                        .with(user(admin))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "currentPassword": "WrongAdminPass!2026",
+                                  "newPassword": "NewAdminPass!2026",
+                                  "confirmPassword": "NewAdminPass!2026"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Current password is incorrect."));
     }
 
     private static ShopSphereUserDetails principalFor(Long id, String email, Role role) {

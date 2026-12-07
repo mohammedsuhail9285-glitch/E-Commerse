@@ -132,6 +132,13 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                         "Too many checkout or payment requests. Please wait a moment and try again."
                 );
             }
+            if ("/api/admin/account/change-password".equals(path)) {
+                return new RateRule(
+                        "admin-password-change",
+                        properties.getPasswordChangeMaxRequests(),
+                        "Too many password change attempts. Please wait a moment and try again."
+                );
+            }
         }
 
         if (HttpMethod.GET.matches(method) && isGuestOrderGetPath(path) && !isAuthenticatedRequest()) {

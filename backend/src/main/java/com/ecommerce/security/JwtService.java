@@ -28,6 +28,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class JwtService {
 
+    public static final String TOKEN_VERSION_CLAIM = "tv";
+
     private static final Logger log = LoggerFactory.getLogger(JwtService.class);
 
     private final SecretKey secretKey;
@@ -92,6 +94,7 @@ public class JwtService {
                 .subject(user.getEmail())
                 .claim("uid", user.getId())
                 .claim("role", user.getRole().name())
+                .claim(TOKEN_VERSION_CLAIM, user.getTokenVersion())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiresAt))
                 .signWith(secretKey)
@@ -104,6 +107,17 @@ public class JwtService {
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
+    }
+
+    public Long extractTokenVersion(Claims claims) {
+        if (claims == null) {
+            return null;
+        }
+        Object rawVersion = claims.get(TOKEN_VERSION_CLAIM);
+        if (rawVersion instanceof Number number) {
+            return number.longValue();
+        }
+        return null;
     }
 
     public ResponseCookie buildAuthCookie(String token) {

@@ -3,19 +3,30 @@ package com.ecommerce.controller;
 import com.ecommerce.dto.AdminDashboardStatsResponse;
 import com.ecommerce.dto.AdminOrderDetailResponse;
 import com.ecommerce.dto.AdminOrderSummaryResponse;
+import com.ecommerce.dto.ChangePasswordRequest;
+import com.ecommerce.dto.ChangePasswordResponse;
 import com.ecommerce.dto.PagedResponse;
 import com.ecommerce.dto.UpdateOrderStatusRequest;
 import com.ecommerce.entity.OrderStatus;
 import com.ecommerce.entity.PaymentMethod;
 import com.ecommerce.entity.PaymentStatus;
+import com.ecommerce.security.JwtAuthenticationFilter;
+import com.ecommerce.security.JwtService;
+import com.ecommerce.security.ShopSphereUserDetails;
 import com.ecommerce.service.AdminDashboardService;
 import com.ecommerce.service.AdminOrderService;
+import com.ecommerce.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -31,13 +42,22 @@ public class AdminController {
 
     private final AdminDashboardService adminDashboardService;
     private final AdminOrderService adminOrderService;
+    private final AuthService authService;
+    private final JwtService jwtService;
+    private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
     public AdminController(
             AdminDashboardService adminDashboardService,
-            AdminOrderService adminOrderService
+            AdminOrderService adminOrderService,
+            AuthService authService,
+            JwtService jwtService,
+            JwtAuthenticationFilter jwtAuthenticationFilter
     ) {
         this.adminDashboardService = adminDashboardService;
         this.adminOrderService = adminOrderService;
+        this.authService = authService;
+        this.jwtService = jwtService;
+        this.jwtAuthenticationFilter = jwtAuthenticationFilter;
     }
 
     @GetMapping("/dashboard/stats")
@@ -71,5 +91,24 @@ public class AdminController {
             @Valid @RequestBody UpdateOrderStatusRequest request
     ) {
         return ResponseEntity.ok(adminOrderService.updateOrderStatus(orderNumber, request.status()));
+    }
+
+    @PostMapping("/account/change-password")
+    public ResponseEntity<ChangePasswordResponse> changePassword(
+            @AuthenticationPrincipal ShopSphereUserDetails principal,
+            @Valid @RequestBody ChangePasswordRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        if (principal == null) {
+            throw new InsufficientAuthenticationException("Authentication is required.");
+        }
+        String rawToken = jwtAuthenticationFilter.extractToken(httpRequest);
+        authService.changeAdminPassword(principal.getUsername(), request, rawToken);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, jwtService.buildLogoutCookie().toString())
+                .body(new ChangePasswordResponse(
+                        "Password changed successfully. Please sign in again with your new password.",
+                        true
+                ));
     }
 }

@@ -24,6 +24,7 @@ class JwtServiceTest {
         Claims claims = jwtService.parseAndValidate(token);
 
         assertThat(claims.getSubject()).isEqualTo("customer@example.com");
+        assertThat(jwtService.extractTokenVersion(claims)).isEqualTo(0L);
         assertThat(jwtService.getCookieSameSite()).isEqualTo("Lax");
         assertThat(jwtService.isCookieSecure()).isFalse();
 
