@@ -1,11 +1,14 @@
 package com.ecommerce.entity;
 
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -15,6 +18,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -88,6 +94,11 @@ public class Product {
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    @BatchSize(size = 25)
+    @OrderBy("displayOrder ASC, id ASC")
+    @OneToMany(mappedBy = "product", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ProductImage> images = new ArrayList<>();
 
     public Product() {
     }
@@ -186,5 +197,35 @@ public class Product {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public List<ProductImage> getImages() {
+        return images;
+    }
+
+    public void replaceImages(List<ProductImage> gallery) {
+        this.images.clear();
+        if (gallery != null) {
+            for (ProductImage image : gallery) {
+                image.setProduct(this);
+                this.images.add(image);
+            }
+        }
+        syncPrimaryImageUrl();
+    }
+
+    public void syncPrimaryImageUrl() {
+        if (this.images == null || this.images.isEmpty()) {
+            this.imageUrl = null;
+            return;
+        }
+        ProductImage primary = this.images.stream()
+                .filter(img -> Boolean.TRUE.equals(img.getPrimaryImage()))
+                .findFirst()
+                .orElse(this.images.get(0));
+        for (ProductImage img : this.images) {
+            img.setPrimaryImage(img == primary);
+        }
+        this.imageUrl = primary.getImageUrl();
     }
 }

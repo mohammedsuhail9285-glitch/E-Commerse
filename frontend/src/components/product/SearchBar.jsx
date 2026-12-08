@@ -4,7 +4,7 @@ export function SearchBar({
   value,
   onChange,
   onSubmit,
-  placeholder = 'Search products by name, brand, or SKU...',
+  placeholder = 'Search by name, description, brand, category, or SKU...',
   className = '',
 }) {
   const handleSubmit = (event) => {

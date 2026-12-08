@@ -43,6 +43,18 @@ function setRequestHeader(config, headerName, value) {
   };
 }
 
+function clearContentTypeHeader(config) {
+  if (!config?.headers) {
+    return;
+  }
+  if (typeof config.headers.delete === 'function') {
+    config.headers.delete('Content-Type');
+    return;
+  }
+  delete config.headers['Content-Type'];
+  delete config.headers['content-type'];
+}
+
 function isMutatingMethod(method) {
   return MUTATING_HTTP_METHODS.has(String(method || '').toLowerCase());
 }
@@ -113,6 +125,10 @@ export function setUnauthorizedHandler(handler) {
 }
 
 api.interceptors.request.use(async (config) => {
+  if (typeof FormData !== 'undefined' && config?.data instanceof FormData) {
+    clearContentTypeHeader(config);
+  }
+
   const url = config?.url || '';
   if (!isMutatingMethod(config?.method) || url.includes(CSRF_ENDPOINT) || config?._skipCsrf) {
     return config;

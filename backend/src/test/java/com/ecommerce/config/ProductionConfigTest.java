@@ -103,7 +103,10 @@ class ProductionConfigTest {
                 "CORS_ALLOWED_ORIGINS",
                 "RAZORPAY_KEY_ID",
                 "RAZORPAY_KEY_SECRET",
-                "RAZORPAY_WEBHOOK_SECRET"
+                "RAZORPAY_WEBHOOK_SECRET",
+                "CLOUDINARY_CLOUD_NAME",
+                "CLOUDINARY_API_KEY",
+                "CLOUDINARY_API_SECRET"
         }) {
             assertThat(content).containsPattern("(?m)^\\s*-\\s*key:\\s*" + requiredKey + "\\s*$\\R\\s*sync:\\s*false\\s*$");
         }

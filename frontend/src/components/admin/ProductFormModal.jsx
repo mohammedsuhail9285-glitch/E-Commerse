@@ -1,7 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import {
+  MAX_GALLERY_IMAGES,
+  resolveProductGallery,
+  validateImageFile,
+} from '../../utils/productImages';
 import ProductImage from '../product/ProductImage';
 import AlertBanner from '../common/AlertBanner';
+import ProductImageManager from './ProductImageManager';
 
 const INITIAL_FORM = {
   name: '',
@@ -63,6 +69,43 @@ function validateForm(values) {
   return errors;
 }
 
+function buildInitialGalleryItems(product) {
+  if (!product) {
+    return [];
+  }
+  const gallery = resolveProductGallery(product);
+  const hasPrimary = gallery.some((img) => img.primary);
+  return gallery.map((img, idx) => ({
+    clientKey: img.id != null ? `existing-${img.id}` : `legacy-${idx}`,
+    kind: img.id != null ? 'existing' : 'legacy',
+    id: img.id ?? null,
+    previewUrl: img.imageUrl,
+    file: null,
+    replacementFile: null,
+    replacementPreviewUrl: '',
+    isPrimary: hasPrimary ? Boolean(img.primary) : idx === 0,
+  }));
+}
+
+function createPreviewUrl(file, blobRegistry) {
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const url = URL.createObjectURL(file);
+    blobRegistry.add(url);
+    return url;
+  }
+  return '';
+}
+
+function revokePreviewUrl(url, blobRegistry) {
+  if (!url || !blobRegistry.has(url)) {
+    return;
+  }
+  if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(url);
+  }
+  blobRegistry.delete(url);
+}
+
 export function ProductFormModal({
   open,
   product,
@@ -75,9 +118,49 @@ export function ProductFormModal({
   const isEditing = Boolean(product);
   const [values, setValues] = useState(INITIAL_FORM);
   const [fieldErrors, setFieldErrors] = useState({});
+  const [galleryItems, setGalleryItems] = useState([]);
+  const [removedImageIds, setRemovedImageIds] = useState([]);
+  const [removedLegacyUrl, setRemovedLegacyUrl] = useState(false);
+  const [galleryError, setGalleryError] = useState('');
+
+  const stagedKeyCounterRef = useRef(0);
+  const blobUrlsRef = useRef(new Set());
+  const prevOpenRef = useRef(false);
+  const prevProductRef = useRef(null);
+
+  const revokeAllBlobs = useCallback(() => {
+    const registry = blobUrlsRef.current;
+    for (const url of Array.from(registry)) {
+      if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(url);
+      }
+      registry.delete(url);
+    }
+  }, []);
 
   useEffect(() => {
-    if (!open) return;
+    return () => {
+      revokeAllBlobs();
+    };
+  }, [revokeAllBlobs]);
+
+  useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    const prevProduct = prevProductRef.current;
+    prevOpenRef.current = open;
+    prevProductRef.current = product;
+
+    if (!open) {
+      revokeAllBlobs();
+      return;
+    }
+
+    const transitionedFromCreateToSavedRetry = wasOpen && prevProduct === null && product !== null;
+    if (transitionedFromCreateToSavedRetry) {
+      return;
+    }
+
+    revokeAllBlobs();
     if (product) {
       setValues({
         name: product.name || '',
@@ -90,11 +173,16 @@ export function ProductFormModal({
         stockQuantity: product.stockQuantity != null ? String(product.stockQuantity) : '0',
         active: Boolean(product.active),
       });
+      setGalleryItems(buildInitialGalleryItems(product));
     } else {
       setValues(INITIAL_FORM);
+      setGalleryItems([]);
     }
+    setRemovedImageIds([]);
+    setRemovedLegacyUrl(false);
     setFieldErrors({});
-  }, [open, product]);
+    setGalleryError('');
+  }, [open, product, revokeAllBlobs]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -126,6 +214,124 @@ export function ProductFormModal({
     }
   };
 
+  const handleAddFiles = (files) => {
+    setGalleryError('');
+    if (galleryItems.length + files.length > MAX_GALLERY_IMAGES) {
+      setGalleryError(`A product can have at most ${MAX_GALLERY_IMAGES} gallery images.`);
+      return;
+    }
+
+    const validatedFiles = [];
+    for (const file of files) {
+      const check = validateImageFile(file);
+      if (!check.valid) {
+        setGalleryError(check.error);
+        return;
+      }
+      validatedFiles.push(file);
+    }
+
+    const hasPrimary = galleryItems.some((item) => item.isPrimary);
+    const additions = validatedFiles.map((file, idx) => {
+      stagedKeyCounterRef.current += 1;
+      const previewUrl = createPreviewUrl(file, blobUrlsRef.current);
+      return {
+        clientKey: `staged-${stagedKeyCounterRef.current}`,
+        kind: 'staged',
+        id: null,
+        previewUrl,
+        file,
+        replacementFile: null,
+        replacementPreviewUrl: '',
+        isPrimary: !hasPrimary && idx === 0,
+      };
+    });
+
+    setGalleryItems((prev) => [...prev, ...additions]);
+  };
+
+  const handleReplaceFile = (clientKey, file) => {
+    const check = validateImageFile(file);
+    if (!check.valid) {
+      setGalleryError(check.error);
+      return;
+    }
+    setGalleryError('');
+    const nextPreview = createPreviewUrl(file, blobUrlsRef.current);
+
+    setGalleryItems((prev) =>
+      prev.map((item) => {
+        if (item.clientKey !== clientKey) {
+          return item;
+        }
+        if (item.kind === 'staged') {
+          revokePreviewUrl(item.previewUrl, blobUrlsRef.current);
+          return {
+            ...item,
+            file,
+            previewUrl: nextPreview,
+          };
+        }
+        revokePreviewUrl(item.replacementPreviewUrl, blobUrlsRef.current);
+        return {
+          ...item,
+          replacementFile: file,
+          replacementPreviewUrl: nextPreview,
+        };
+      })
+    );
+  };
+
+  const handleSetPrimary = (clientKey) => {
+    setGalleryItems((prev) =>
+      prev.map((item) => ({
+        ...item,
+        isPrimary: item.clientKey === clientKey,
+      }))
+    );
+  };
+
+  const handleMoveItem = (fromIdx, toIdx) => {
+    if (toIdx < 0 || toIdx >= galleryItems.length || fromIdx === toIdx) {
+      return;
+    }
+    setGalleryItems((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
+
+  const handleRemoveItem = (clientKey) => {
+    setGalleryError('');
+    const target = galleryItems.find((item) => item.clientKey === clientKey);
+    if (!target) {
+      return;
+    }
+
+    if (target.kind === 'staged') {
+      revokePreviewUrl(target.previewUrl, blobUrlsRef.current);
+    } else if (target.replacementPreviewUrl) {
+      revokePreviewUrl(target.replacementPreviewUrl, blobUrlsRef.current);
+    }
+
+    if (target.kind === 'existing' && target.id != null) {
+      setRemovedImageIds((prev) => (prev.includes(target.id) ? prev : [...prev, target.id]));
+    } else if (target.kind === 'legacy') {
+      setRemovedLegacyUrl(true);
+      setValues((prev) => ({ ...prev, imageUrl: '' }));
+    }
+
+    setGalleryItems((prev) => {
+      const remaining = prev.filter((item) => item.clientKey !== clientKey);
+      if (target.isPrimary && remaining.length > 0 && !remaining.some((item) => item.isPrimary)) {
+        remaining[0] = { ...remaining[0], isPrimary: true };
+      }
+      return remaining;
+    });
+  };
+
   const handleSubmit = (event) => {
     event.preventDefault();
     const errors = validateForm(values);
@@ -134,17 +340,29 @@ export function ProductFormModal({
       return;
     }
 
-    onSubmit({
-      name: values.name.trim(),
-      description: values.description.trim(),
-      price: Number(values.price),
-      category: values.category.trim(),
-      brand: values.brand.trim(),
-      sku: values.sku.trim(),
-      imageUrl: values.imageUrl.trim(),
-      stockQuantity: Number.parseInt(values.stockQuantity, 10),
-      active: isEditing ? Boolean(values.active) : true,
-    });
+    const replacingLegacy = galleryItems.some(
+      (item) => item.kind === 'legacy' && Boolean(item.replacementFile)
+    );
+    const clearLegacyForPayload = removedLegacyUrl || replacingLegacy;
+    const effectiveImageUrl = clearLegacyForPayload ? '' : values.imageUrl.trim();
+
+    onSubmit(
+      {
+        name: values.name.trim(),
+        description: values.description.trim(),
+        price: Number(values.price),
+        category: values.category.trim(),
+        brand: values.brand.trim(),
+        sku: values.sku.trim(),
+        imageUrl: effectiveImageUrl,
+        stockQuantity: Number.parseInt(values.stockQuantity, 10),
+        active: isEditing ? Boolean(values.active) : true,
+      },
+      {
+        items: galleryItems,
+        removedImageIds,
+      }
+    );
   };
 
   const inputClasses = (hasError) =>
@@ -161,7 +379,7 @@ export function ProductFormModal({
       aria-modal="true"
       aria-labelledby="product-form-modal-title"
     >
-      <div className="my-8 w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-xl">
+      <div className="my-4 max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
           <div>
             <h2 id="product-form-modal-title" className="text-lg font-bold text-slate-900">
@@ -169,8 +387,8 @@ export function ProductFormModal({
             </h2>
             <p className="text-xs text-slate-500">
               {isEditing
-                ? 'Update product details, pricing in INR, or inventory status.'
-                : 'Fill in the product details to publish it to the catalogue.'}
+                ? 'Update product details, cloud image gallery, pricing in INR, or inventory status.'
+                : 'Fill in product details and upload gallery images to publish to the catalogue.'}
             </p>
           </div>
           <button
@@ -297,9 +515,25 @@ export function ProductFormModal({
             </div>
 
             <div className="sm:col-span-2">
+              <ProductImageManager
+                items={galleryItems}
+                error={galleryError}
+                disabled={submitting}
+                onAddFiles={handleAddFiles}
+                onReplaceFile={handleReplaceFile}
+                onSetPrimary={handleSetPrimary}
+                onMoveItem={handleMoveItem}
+                onRemoveItem={handleRemoveItem}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
               <label htmlFor="prod-image" className="block text-sm font-medium text-slate-700">
-                Image URL
+                External / Fallback Image URL
               </label>
+              <p className="text-xs text-slate-500">
+                Optional external image URL for legacy records when no gallery files are uploaded.
+              </p>
               <div className="mt-1.5 flex items-start gap-3">
                 <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
                   <ProductImage src={values.imageUrl} alt="Preview" iconSize="h-5 w-5" />

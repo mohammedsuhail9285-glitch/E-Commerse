@@ -3,13 +3,19 @@ import { Ban, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-rea
 import {
   createProduct,
   deactivateProduct,
+  deleteProductImage,
   extractApiError,
   getCategories,
   getProducts,
   permanentlyDeleteProduct,
+  reorderProductImages,
+  replaceProductImage,
+  setPrimaryProductImage,
   updateProduct,
+  uploadProductImages,
 } from '../services/productService';
 import { formatINR } from '../utils/formatCurrency';
+import { resolvePrimaryImageUrl } from '../utils/productImages';
 import ProductImage from '../components/product/ProductImage';
 import SearchBar from '../components/product/SearchBar';
 import Loading from '../components/common/Loading';
@@ -216,7 +222,7 @@ export function AdminProductsView({
                         <div className="flex items-center gap-3">
                           <div className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
                             <ProductImage
-                              src={product.imageUrl}
+                              src={resolvePrimaryImageUrl(product)}
                               alt={product.name}
                               iconSize="h-4 w-4"
                             />
@@ -276,7 +282,7 @@ export function AdminProductsView({
               >
                 <div className="flex items-start gap-3">
                   <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
-                    <ProductImage src={product.imageUrl} alt={product.name} iconSize="h-5 w-5" />
+                    <ProductImage src={resolvePrimaryImageUrl(product)} alt={product.name} iconSize="h-5 w-5" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
@@ -494,30 +500,152 @@ export function AdminProducts() {
     setModalOpen(true);
   };
 
-  const handleFormSubmit = async (payload) => {
+  const applyGalleryChanges = async (savedProduct, galleryChanges) => {
+    const items = Array.isArray(galleryChanges?.items) ? galleryChanges.items : [];
+    const removedImageIds = Array.isArray(galleryChanges?.removedImageIds)
+      ? galleryChanges.removedImageIds
+      : [];
+
+    let latestProduct = savedProduct;
+    const productId = savedProduct.id;
+
+    // 1. Replace existing images that have pending replacement files
+    for (const item of items) {
+      if (item.kind === 'existing' && item.id != null && item.replacementFile) {
+        latestProduct = await replaceProductImage(productId, item.id, item.replacementFile);
+      }
+    }
+
+    // 2. Delete removed existing images
+    for (const removedId of removedImageIds) {
+      latestProduct = await deleteProductImage(productId, removedId);
+    }
+
+    // 3. Collect newly staged uploads (including any replaced legacy image)
+    const uploadEntries = [];
+    for (const item of items) {
+      const pendingFile =
+        item.kind === 'staged'
+          ? item.file
+          : item.kind === 'legacy' && item.replacementFile
+            ? item.replacementFile
+            : null;
+      if (pendingFile) {
+        uploadEntries.push({ clientKey: item.clientKey, file: pendingFile });
+      }
+    }
+
+    const uploadedIdByClientKey = new Map();
+    if (uploadEntries.length > 0) {
+      const priorIds = new Set(
+        (latestProduct.images || []).filter((img) => img.id != null).map((img) => img.id)
+      );
+      latestProduct = await uploadProductImages(
+        productId,
+        uploadEntries.map((entry) => entry.file),
+        null
+      );
+      const newlyCreated = (latestProduct.images || []).filter(
+        (img) => img.id != null && !priorIds.has(img.id)
+      );
+      uploadEntries.forEach((entry, index) => {
+        if (newlyCreated[index]?.id != null) {
+          uploadedIdByClientKey.set(entry.clientKey, newlyCreated[index].id);
+        }
+      });
+    }
+
+    // 4. Resolve ordered DB IDs across existing, uploaded, and materialized legacy items
+    const assignedLegacyIds = new Set();
+    const resolvedIdByClientKey = new Map();
+    const serverImages = latestProduct.images || [];
+
+    for (const item of items) {
+      if (item.kind === 'existing' && item.id != null) {
+        resolvedIdByClientKey.set(item.clientKey, item.id);
+        assignedLegacyIds.add(item.id);
+      } else if (uploadedIdByClientKey.has(item.clientKey)) {
+        const createdId = uploadedIdByClientKey.get(item.clientKey);
+        resolvedIdByClientKey.set(item.clientKey, createdId);
+        assignedLegacyIds.add(createdId);
+      } else if (item.kind === 'legacy' && !item.replacementFile) {
+        const matched = serverImages.find(
+          (img) =>
+            img.id != null &&
+            !assignedLegacyIds.has(img.id) &&
+            img.imageUrl === item.previewUrl
+        );
+        if (matched) {
+          resolvedIdByClientKey.set(item.clientKey, matched.id);
+          assignedLegacyIds.add(matched.id);
+        }
+      }
+    }
+
+    const orderedIds = items
+      .map((item) => resolvedIdByClientKey.get(item.clientKey))
+      .filter((id) => id != null);
+
+    if (orderedIds.length > 1) {
+      const currentOrder = serverImages.map((img) => img.id).filter((id) => id != null);
+      const orderChanged =
+        orderedIds.length === currentOrder.length &&
+        orderedIds.some((id, idx) => id !== currentOrder[idx]);
+      if (orderChanged) {
+        latestProduct = await reorderProductImages(productId, orderedIds);
+      }
+    }
+
+    // 5. Ensure chosen primary image matches the admin's selection
+    const desiredPrimaryItem = items.find((item) => item.isPrimary) || items[0];
+    const desiredPrimaryId = desiredPrimaryItem
+      ? resolvedIdByClientKey.get(desiredPrimaryItem.clientKey)
+      : null;
+
+    if (desiredPrimaryId != null) {
+      const currentPrimary = (latestProduct.images || []).find((img) => img.primary);
+      if (!currentPrimary || currentPrimary.id !== desiredPrimaryId) {
+        latestProduct = await setPrimaryProductImage(productId, desiredPrimaryId);
+      }
+    }
+
+    return latestProduct;
+  };
+
+  const handleFormSubmit = async (payload, galleryChanges) => {
     setSubmitting(true);
     setFormError('');
     setFormValidationErrors({});
+    let savedProduct = null;
     try {
-      if (editingProduct) {
-        const updated = await updateProduct(editingProduct.id, payload);
-        setFeedback({
-          variant: 'success',
-          message: `Updated "${updated.name}" (${updated.sku}) successfully.`,
-        });
-      } else {
-        const created = await createProduct(payload);
-        setFeedback({
-          variant: 'success',
-          message: `Created "${created.name}" (${created.sku}) successfully.`,
-        });
-      }
+      const wasEditing = Boolean(editingProduct);
+      savedProduct = wasEditing
+        ? await updateProduct(editingProduct.id, payload)
+        : await createProduct(payload);
+
+      const finalProduct = await applyGalleryChanges(savedProduct, galleryChanges);
+
+      setFeedback({
+        variant: 'success',
+        message: wasEditing
+          ? `Updated "${finalProduct.name}" (${finalProduct.sku}) successfully.`
+          : `Created "${finalProduct.name}" (${finalProduct.sku}) successfully.`,
+      });
       setModalOpen(false);
       await Promise.all([loadProducts(), loadCategories()]);
     } catch (err) {
       const parsed = extractApiError(err, 'Unable to save product.');
-      setFormError(parsed.message);
-      setFormValidationErrors(parsed.validationErrors);
+      if (savedProduct) {
+        // Product exists in PostgreSQL, switch modal into editing mode so retry does not hit duplicate SKU
+        setEditingProduct(savedProduct);
+        setFormError(
+          `Product "${savedProduct.name}" was saved, but updating gallery images failed: ${parsed.message}`
+        );
+        void Promise.all([loadProducts(), loadCategories()]);
+      } else {
+        setFormError(parsed.message);
+        setFormValidationErrors(parsed.validationErrors);
+      }
     } finally {
       setSubmitting(false);
     }

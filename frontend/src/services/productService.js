@@ -1,11 +1,13 @@
 import api from './api.js';
 
 /**
- * Retrieves paginated products with optional search, category, status, and sorting filters.
+ * Retrieves paginated products with optional search, category, price bounds, status, and sorting filters.
  */
 export async function getProducts({
   search = '',
   category = '',
+  minPrice,
+  maxPrice,
   active,
   includeInactive = false,
   sortBy = 'createdAt',
@@ -26,6 +28,12 @@ export async function getProducts({
   }
   if (category && category !== 'ALL') {
     params.category = category;
+  }
+  if (minPrice !== undefined && minPrice !== null && String(minPrice).trim() !== '') {
+    params.minPrice = minPrice;
+  }
+  if (maxPrice !== undefined && maxPrice !== null && String(maxPrice).trim() !== '') {
+    params.maxPrice = maxPrice;
   }
   if (typeof active === 'boolean') {
     params.active = active;
@@ -84,6 +92,63 @@ export async function deactivateProduct(id) {
  */
 export async function permanentlyDeleteProduct(id) {
   const response = await api.delete(`/products/${encodeURIComponent(id)}/permanent`);
+  return response.data;
+}
+
+/**
+ * Uploads one or more product gallery images via authenticated multipart request.
+ */
+export async function uploadProductImages(productId, files = [], primaryIndex = null) {
+  const formData = new FormData();
+  for (const file of files) {
+    formData.append('files', file);
+  }
+  const response = await api.post(`/products/${encodeURIComponent(productId)}/images`, formData, {
+    params: Number.isInteger(primaryIndex) ? { primaryIndex } : undefined,
+  });
+  return response.data;
+}
+
+/**
+ * Replaces an existing gallery image with a new uploaded file.
+ */
+export async function replaceProductImage(productId, imageId, file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await api.put(
+    `/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}`,
+    formData
+  );
+  return response.data;
+}
+
+/**
+ * Marks a specific gallery image as the product primary image.
+ */
+export async function setPrimaryProductImage(productId, imageId) {
+  const response = await api.patch(
+    `/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}/primary`
+  );
+  return response.data;
+}
+
+/**
+ * Updates the display order of a product's gallery images.
+ */
+export async function reorderProductImages(productId, imageIds = []) {
+  const response = await api.put(`/products/${encodeURIComponent(productId)}/images/order`, {
+    imageIds,
+  });
+  return response.data;
+}
+
+/**
+ * Removes an individual image from a product gallery without deleting the product.
+ */
+export async function deleteProductImage(productId, imageId) {
+  const response = await api.delete(
+    `/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}`
+  );
   return response.data;
 }
 

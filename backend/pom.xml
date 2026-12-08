@@ -21,6 +21,7 @@
         <java.version>25</java.version>
         <jjwt.version>0.12.6</jjwt.version>
         <razorpay.version>1.4.10</razorpay.version>
+        <cloudinary.version>2.6.0</cloudinary.version>
     </properties>
 
     <dependencies>
@@ -68,6 +69,12 @@
             <groupId>com.razorpay</groupId>
             <artifactId>razorpay-java</artifactId>
             <version>${razorpay.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>com.cloudinary</groupId>
+            <artifactId>cloudinary-http5</artifactId>
+            <version>${cloudinary.version}</version>
         </dependency>
 
         <dependency>

@@ -3,9 +3,87 @@ import assert from 'node:assert/strict';
 import api from './api.js';
 import {
   deactivateProduct,
+  deleteProductImage,
   extractApiError,
+  getProducts,
   permanentlyDeleteProduct,
+  reorderProductImages,
+  replaceProductImage,
+  setPrimaryProductImage,
+  uploadProductImages,
 } from './productService.js';
+
+test('getProducts forwards combined discovery filters and omits empty optional values', async () => {
+  const originalGet = api.get;
+  const recordedRequests = [];
+
+  try {
+    api.get = async (url, config) => {
+      recordedRequests.push({ url, params: config?.params });
+      return {
+        data: {
+          content: [],
+          page: config?.params?.page ?? 0,
+          size: config?.params?.size ?? 12,
+          totalElements: 0,
+          totalPages: 0,
+          first: true,
+          last: true,
+        },
+      };
+    };
+
+    await getProducts({
+      search: '  noise cancelling  ',
+      category: 'Audio',
+      minPrice: '1500',
+      maxPrice: '15000',
+      sortBy: 'price',
+      sortDir: 'asc',
+      page: 2,
+      size: 12,
+    });
+
+    await getProducts({
+      search: '   ',
+      category: 'ALL',
+      minPrice: '',
+      maxPrice: null,
+      sortBy: 'featured',
+      sortDir: 'desc',
+      page: 0,
+      size: 12,
+    });
+
+    assert.equal(recordedRequests.length, 2);
+    assert.deepEqual(recordedRequests[0], {
+      url: '/products',
+      params: {
+        includeInactive: false,
+        sortBy: 'price',
+        sortDir: 'asc',
+        page: 2,
+        size: 12,
+        search: 'noise cancelling',
+        category: 'Audio',
+        minPrice: '1500',
+        maxPrice: '15000',
+      },
+    });
+    assert.deepEqual(recordedRequests[1], {
+      url: '/products',
+      params: {
+        includeInactive: false,
+        sortBy: 'featured',
+        sortDir: 'desc',
+        page: 0,
+        size: 12,
+      },
+    });
+  } finally {
+    api.get = originalGet;
+  }
+});
 
 test('deactivateProduct and permanentlyDeleteProduct call distinct DELETE endpoints', async () => {
   const originalDelete = api.delete;
@@ -62,6 +140,55 @@ test('permanentlyDeleteProduct surfaces blocked order-reference conflicts cleanl
       return true;
     });
   } finally {
+    api.delete = originalDelete;
+  }
+});
+
+test('product image management APIs call upload, replace, primary, reorder, and delete endpoints', async () => {
+  const originalPost = api.post;
+  const originalPut = api.put;
+  const originalPatch = api.patch;
+  const originalDelete = api.delete;
+  const calls = [];
+
+  try {
+    api.post = async (url, body, config) => {
+      calls.push({ method: 'POST', url, isFormData: body instanceof FormData, params: config?.params });
+      return { data: { id: 5, images: [] } };
+    };
+    api.put = async (url, body) => {
+      calls.push({ method: 'PUT', url, isFormData: body instanceof FormData, body });
+      return { data: { id: 5, images: [] } };
+    };
+    api.patch = async (url) => {
+      calls.push({ method: 'PATCH', url });
+      return { data: { id: 5, images: [] } };
+    };
+    api.delete = async (url) => {
+      calls.push({ method: 'DELETE', url });
+      return { data: { id: 5, images: [] } };
+    };
+
+    const f1 = new Blob(['a'], { type: 'image/jpeg' });
+    const f2 = new Blob(['b'], { type: 'image/png' });
+    await uploadProductImages(5, [f1, f2], 1);
+    await replaceProductImage(5, 11, f1);
+    await setPrimaryProductImage(5, 12);
+    await reorderProductImages(5, [12, 11]);
+    await deleteProductImage(5, 11);
+
+    assert.equal(calls.length, 5);
+    assert.deepEqual(calls[0], { method: 'POST', url: '/products/5/images', isFormData: true, params: { primaryIndex: 1 } });
+    assert.equal(calls[1].method, 'PUT');
+    assert.equal(calls[1].url, '/products/5/images/11');
+    assert.equal(calls[1].isFormData, true);
+    assert.deepEqual(calls[2], { method: 'PATCH', url: '/products/5/images/12/primary' });
+    assert.deepEqual(calls[3], { method: 'PUT', url: '/products/5/images/order', isFormData: false, body: { imageIds: [12, 11] } });
+    assert.deepEqual(calls[4], { method: 'DELETE', url: '/products/5/images/11' });
+  } finally {
+    api.post = originalPost;
+    api.put = originalPut;
+    api.patch = originalPatch;
     api.delete = originalDelete;
   }
 });

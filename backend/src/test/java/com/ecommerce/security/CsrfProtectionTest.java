@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -40,6 +41,7 @@ import com.ecommerce.service.AuthService.AuthResult;
 import com.ecommerce.service.OrderService;
 import com.ecommerce.service.OrderService.OrderPlacementResult;
 import com.ecommerce.service.PaymentService;
+import com.ecommerce.service.ProductImageService;
 import com.ecommerce.service.ProductService;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
@@ -52,6 +54,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -102,6 +105,9 @@ class CsrfProtectionTest {
 
     @MockitoBean
     private ProductService productService;
+
+    @MockitoBean
+    private ProductImageService productImageService;
 
     @MockitoBean
     private AdminDashboardService adminDashboardService;
@@ -271,6 +277,33 @@ class CsrfProtectionTest {
                         .header(csrf.headerName(), csrf.token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.deleted").value(true));
+
+        // Admin product image upload & deletion: rejected without CSRF, allowed with CSRF
+        MockMultipartFile uploadPart = new MockMultipartFile("files", "photo.jpg", "image/jpeg", new byte[]{1, 2, 3});
+        when(productImageService.uploadImages(2L, List.of(uploadPart), null)).thenReturn(created);
+        when(productImageService.uploadImages(org.mockito.ArgumentMatchers.eq(2L), any(), any())).thenReturn(created);
+        when(productImageService.deleteImage(2L, 5L)).thenReturn(created);
+
+        mockMvc.perform(multipart("/api/products/2/images")
+                        .file(uploadPart)
+                        .cookie(adminAuthCookie))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(multipart("/api/products/2/images")
+                        .file(uploadPart)
+                        .cookie(adminAuthCookie, csrf.cookie())
+                        .header(csrf.headerName(), csrf.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(2));
+
+        mockMvc.perform(delete("/api/products/2/images/5")
+                        .cookie(adminAuthCookie))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/products/2/images/5")
+                        .cookie(adminAuthCookie, csrf.cookie())
+                        .header(csrf.headerName(), csrf.token()))
+                .andExpect(status().isOk());
 
         // Admin order status transition: rejected without CSRF, allowed with CSRF
         AdminOrderDetailResponse updatedOrder = new AdminOrderDetailResponse(

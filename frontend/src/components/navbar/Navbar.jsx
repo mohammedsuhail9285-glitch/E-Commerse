@@ -87,7 +87,7 @@ export function Navbar() {
               type="search"
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
-              placeholder="Search products, brands, or SKUs..."
+              placeholder="Search products, descriptions, brands, or SKUs..."
               aria-label="Global product search"
               className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-4 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
             />
@@ -181,7 +181,7 @@ export function Navbar() {
                 type="search"
                 value={searchTerm}
                 onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="Search products..."
+                placeholder="Search name, description, brand, SKU..."
                 aria-label="Mobile product search"
                 className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-4 text-sm text-slate-900 focus:border-brand-600 focus:bg-white focus:outline-none"
               />

@@ -213,3 +213,52 @@ test('api client obtains and attaches X-XSRF-TOKEN before login and register req
     api.defaults.adapter = originalAdapter;
   }
 });
+
+test('api client removes JSON Content-Type header for FormData uploads while preserving CSRF token', async () => {
+  clearCsrfToken();
+  const originalAdapter = api.defaults.adapter;
+  const seen = [];
+
+  try {
+    api.defaults.adapter = async (config) => {
+      const contentType = config.headers?.get
+        ? config.headers.get('Content-Type')
+        : config.headers?.['Content-Type'];
+      const csrfHeader = config.headers?.get
+        ? config.headers.get('X-XSRF-TOKEN')
+        : config.headers?.['X-XSRF-TOKEN'];
+
+      if (config.url === '/auth/csrf') {
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+          data: { token: 'upload-csrf-token', headerName: 'X-XSRF-TOKEN' },
+        };
+      }
+
+      seen.push({ url: config.url, contentType, csrfHeader });
+      return {
+        status: 201,
+        statusText: 'Created',
+        headers: {},
+        config,
+        data: { id: 10 },
+      };
+    };
+
+    const formData = new FormData();
+    formData.append('files', new Blob(['img'], { type: 'image/png' }), 'demo.png');
+
+    await api.post('/products/10/images', formData);
+
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].url, '/products/10/images');
+    assert.equal(seen[0].csrfHeader, 'upload-csrf-token');
+    assert.notEqual(seen[0].contentType, 'application/json');
+  } finally {
+    clearCsrfToken();
+    api.defaults.adapter = originalAdapter;
+  }
+});

@@ -3,6 +3,7 @@ package com.ecommerce.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,34 +13,46 @@ import com.ecommerce.dto.ProductPermanentDeleteResponse;
 import com.ecommerce.dto.ProductRequest;
 import com.ecommerce.dto.ProductResponse;
 import com.ecommerce.entity.Product;
+import com.ecommerce.entity.ProductImage;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.DuplicateResourceException;
 import com.ecommerce.exception.ResourceInUseException;
 import com.ecommerce.exception.ResourceNotFoundException;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Path;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
 class ProductServiceTest {
 
     private ProductRepository productRepository;
     private OrderRepository orderRepository;
+    private ImageStorageGateway imageStorageGateway;
     private ProductService productService;
 
     @BeforeEach
     void setUp() {
         productRepository = mock(ProductRepository.class);
         orderRepository = mock(OrderRepository.class);
-        productService = new ProductService(productRepository, orderRepository);
+        imageStorageGateway = mock(ImageStorageGateway.class);
+        productService = new ProductService(productRepository, orderRepository, imageStorageGateway);
     }
 
     @Test
@@ -170,8 +183,189 @@ class ProductServiceTest {
     }
 
     @Test
-    void permanentlyDeleteProductRemovesUnreferencedProduct() {
+    @SuppressWarnings("unchecked")
+    void getProductsSupportsFeaturedAndPriceSortingWithDeterministicIdTieBreaker() {
+        Product item = buildSampleProduct(1L, "Laptop Bag", "ACC-01", true);
+        when(productRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(item)));
+
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+
+        productService.getProducts(null, null, null, null, null, false, "featured", "desc", 0, 12);
+        verify(productRepository).findAll(any(Specification.class), pageableCaptor.capture());
+        Pageable featuredPageable = pageableCaptor.getValue();
+        assertThat(featuredPageable.getSort().getOrderFor("createdAt").getDirection()).isEqualTo(Sort.Direction.DESC);
+        assertThat(featuredPageable.getSort().getOrderFor("id").getDirection()).isEqualTo(Sort.Direction.ASC);
+
+        productService.getProducts(null, null, new BigDecimal("500"), new BigDecimal("3000"), null, false, "price", "asc", 1, 6);
+        verify(productRepository, org.mockito.Mockito.times(2)).findAll(any(Specification.class), pageableCaptor.capture());
+        Pageable priceAscPageable = pageableCaptor.getValue();
+        assertThat(priceAscPageable.getPageNumber()).isEqualTo(1);
+        assertThat(priceAscPageable.getPageSize()).isEqualTo(6);
+        assertThat(priceAscPageable.getSort().getOrderFor("price").getDirection()).isEqualTo(Sort.Direction.ASC);
+        assertThat(priceAscPageable.getSort().getOrderFor("id").getDirection()).isEqualTo(Sort.Direction.ASC);
+
+        productService.getProducts(null, null, null, null, null, false, "price", "desc", 0, 12);
+        verify(productRepository, org.mockito.Mockito.times(3)).findAll(any(Specification.class), pageableCaptor.capture());
+        assertThat(pageableCaptor.getValue().getSort().getOrderFor("price").getDirection()).isEqualTo(Sort.Direction.DESC);
+
+        productService.getProducts(null, null, null, null, null, false, "createdAt", "desc", 0, 12);
+        verify(productRepository, org.mockito.Mockito.times(4)).findAll(any(Specification.class), pageableCaptor.capture());
+        assertThat(pageableCaptor.getValue().getSort().getOrderFor("createdAt").getDirection()).isEqualTo(Sort.Direction.DESC);
+    }
+
+    @Test
+    void getProductsRejectsInvalidPriceBoundsPaginationSortAndOverlongFilters() {
+        assertThatThrownBy(() -> productService.getProducts(
+                null, null, new BigDecimal("-1"), null, null, false, "createdAt", "desc", 0, 12
+        )).isInstanceOf(BadRequestException.class).hasMessageContaining("Minimum price");
+
+        assertThatThrownBy(() -> productService.getProducts(
+                null, null, null, new BigDecimal("-0.01"), null, false, "createdAt", "desc", 0, 12
+        )).isInstanceOf(BadRequestException.class).hasMessageContaining("Maximum price");
+
+        assertThatThrownBy(() -> productService.getProducts(
+                null, null, new BigDecimal("5000"), new BigDecimal("1000"), null, false, "createdAt", "desc", 0, 12
+        )).isInstanceOf(BadRequestException.class).hasMessageContaining("cannot exceed maximum price");
+
+        assertThatThrownBy(() -> productService.getProducts(
+                null, null, null, null, null, false, "createdAt", "desc", -1, 12
+        )).isInstanceOf(BadRequestException.class).hasMessageContaining("Page index");
+
+        assertThatThrownBy(() -> productService.getProducts(
+                null, null, null, null, null, false, "createdAt", "desc", 0, 0
+        )).isInstanceOf(BadRequestException.class).hasMessageContaining("Page size");
+
+        assertThatThrownBy(() -> productService.getProducts(
+                null, null, null, null, null, false, "createdAt", "desc", 0, 51
+        )).isInstanceOf(BadRequestException.class).hasMessageContaining("Page size");
+
+        assertThatThrownBy(() -> productService.getProducts(
+                null, null, null, null, null, false, "createdAt", "sideways", 0, 12
+        )).isInstanceOf(BadRequestException.class).hasMessageContaining("sortDir");
+
+        assertThatThrownBy(() -> productService.getProducts(
+                "x".repeat(121), null, null, null, null, false, "createdAt", "desc", 0, 12
+        )).isInstanceOf(BadRequestException.class).hasMessageContaining("Search query");
+
+        assertThatThrownBy(() -> productService.getProducts(
+                null, "c".repeat(81), null, null, null, false, "createdAt", "desc", 0, 12
+        )).isInstanceOf(BadRequestException.class).hasMessageContaining("Category filter");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void getProductsHandlesEmptyResultsCleanly() {
+        when(productRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenAnswer(invocation -> Page.empty(invocation.getArgument(1)));
+
+        PagedResponse<ProductResponse> result = productService.getProducts(
+                "nonexistent-query",
+                "Audio",
+                new BigDecimal("100"),
+                new BigDecimal("500"),
+                null,
+                false,
+                "featured",
+                "desc",
+                0,
+                12
+        );
+
+        assertThat(result.content()).isEmpty();
+        assertThat(result.totalElements()).isZero();
+        assertThat(result.totalPages()).isZero();
+        assertThat(result.first()).isTrue();
+        assertThat(result.last()).isTrue();
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void buildFilterSpecificationSearchesDescriptionEscapesWildcardsAndCombinesFilters() {
+        Root<Product> root = mock(Root.class);
+        CriteriaQuery<?> query = mock(CriteriaQuery.class);
+        CriteriaBuilder cb = mock(CriteriaBuilder.class);
+
+        Path activePath = mock(Path.class);
+        Path categoryPath = mock(Path.class);
+        Path pricePath = mock(Path.class);
+        Path namePath = mock(Path.class);
+        Path descriptionPath = mock(Path.class);
+        Path brandPath = mock(Path.class);
+        Path skuPath = mock(Path.class);
+
+        when(root.get("active")).thenReturn(activePath);
+        when(root.get("category")).thenReturn(categoryPath);
+        when(root.get("price")).thenReturn(pricePath);
+        when(root.get("name")).thenReturn(namePath);
+        when(root.get("description")).thenReturn(descriptionPath);
+        when(root.get("brand")).thenReturn(brandPath);
+        when(root.get("sku")).thenReturn(skuPath);
+
+        Expression<String> lowerName = mock(Expression.class);
+        Expression<String> lowerDesc = mock(Expression.class);
+        Expression<String> lowerBrand = mock(Expression.class);
+        Expression<String> lowerSku = mock(Expression.class);
+        Expression<String> lowerCategory = mock(Expression.class);
+
+        when(cb.lower(namePath)).thenReturn(lowerName);
+        when(cb.lower(descriptionPath)).thenReturn(lowerDesc);
+        when(cb.lower(brandPath)).thenReturn(lowerBrand);
+        when(cb.lower(skuPath)).thenReturn(lowerSku);
+        when(cb.lower(categoryPath)).thenReturn(lowerCategory);
+
+        Predicate activePred = mock(Predicate.class);
+        Predicate catPred = mock(Predicate.class);
+        Predicate minPred = mock(Predicate.class);
+        Predicate maxPred = mock(Predicate.class);
+        Predicate searchOrPred = mock(Predicate.class);
+        Predicate combinedPred = mock(Predicate.class);
+        Predicate likePred = mock(Predicate.class);
+
+        when(cb.isTrue(activePath)).thenReturn(activePred);
+        when(cb.equal(lowerCategory, "audio")).thenReturn(catPred);
+        when(cb.greaterThanOrEqualTo(pricePath, new BigDecimal("500.00"))).thenReturn(minPred);
+        when(cb.lessThanOrEqualTo(pricePath, new BigDecimal("2500.00"))).thenReturn(maxPred);
+        when(cb.like(any(Expression.class), any(String.class), eq('\\'))).thenReturn(likePred);
+        when(cb.or(any(Predicate[].class))).thenReturn(searchOrPred);
+        when(cb.and(any(Predicate[].class))).thenReturn(combinedPred);
+
+        Specification<Product> spec = productService.buildFilterSpecification(
+                "  100% _Wireless  ",
+                " Audio ",
+                new BigDecimal("500.00"),
+                new BigDecimal("2500.00"),
+                Boolean.FALSE,
+                false
+        );
+
+        Predicate result = spec.toPredicate(root, query, cb);
+        assertThat(result).isSameAs(combinedPred);
+
+        verify(cb).isTrue(activePath);
+        verify(cb).equal(lowerCategory, "audio");
+        verify(cb).greaterThanOrEqualTo(pricePath, new BigDecimal("500.00"));
+        verify(cb).lessThanOrEqualTo(pricePath, new BigDecimal("2500.00"));
+
+        String expectedPattern = "%100\\% \\_wireless%";
+        verify(cb).like(lowerName, expectedPattern, '\\');
+        verify(cb).like(lowerDesc, expectedPattern, '\\');
+        verify(cb).like(lowerBrand, expectedPattern, '\\');
+        verify(cb).like(lowerSku, expectedPattern, '\\');
+        verify(cb).like(lowerCategory, expectedPattern, '\\');
+    }
+
+    @Test
+    void permanentlyDeleteProductRemovesUnreferencedProductAndCleansUpCloudAssetsOnlyAfterDelete() {
         Product existing = buildSampleProduct(11L, "Desk Lamp", "HOM-11", false);
+        ProductImage cloudImg = new ProductImage();
+        cloudImg.setId(77L);
+        cloudImg.setImageUrl("https://res.cloudinary.com/demo/lamp.jpg");
+        cloudImg.setStoragePublicId("shopsphere/products/product-11/lamp");
+        cloudImg.setDisplayOrder(0);
+        cloudImg.setPrimaryImage(true);
+        existing.replaceImages(List.of(cloudImg));
+
         when(productRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(existing));
         when(orderRepository.countOrderItemReferences(11L)).thenReturn(0L);
 
@@ -182,6 +376,22 @@ class ProductServiceTest {
         assertThat(result.sku()).isEqualTo("HOM-11");
         verify(productRepository).delete(existing);
         verify(productRepository).flush();
+        verify(imageStorageGateway).deleteImage("shopsphere/products/product-11/lamp");
+    }
+
+    @Test
+    void legacyImageUrlIsPreservedInProductResponseGalleryWithoutCloudIds() {
+        Product legacy = buildSampleProduct(21L, "Classic Bottle", "ACC-BOT-21", true);
+        legacy.setImageUrl("https://example.com/legacy-bottle.jpg");
+        when(productRepository.findById(21L)).thenReturn(Optional.of(legacy));
+
+        ProductResponse response = productService.getProductById(21L, false);
+
+        assertThat(response.imageUrl()).isEqualTo("https://example.com/legacy-bottle.jpg");
+        assertThat(response.images()).hasSize(1);
+        assertThat(response.images().get(0).imageUrl()).isEqualTo("https://example.com/legacy-bottle.jpg");
+        assertThat(response.images().get(0).primary()).isTrue();
+        assertThat(response.images().get(0).id()).isNull();
     }
 
     @Test

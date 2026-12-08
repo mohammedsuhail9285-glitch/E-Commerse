@@ -4,12 +4,16 @@ import com.ecommerce.dto.PagedResponse;
 import com.ecommerce.dto.ProductPermanentDeleteResponse;
 import com.ecommerce.dto.ProductRequest;
 import com.ecommerce.dto.ProductResponse;
+import com.ecommerce.dto.ReorderProductImagesRequest;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.ForbiddenOperationException;
+import com.ecommerce.service.ProductImageService;
 import com.ecommerce.service.ProductService;
 import jakarta.validation.Valid;
+import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -17,13 +21,16 @@ import org.springframework.security.authentication.InsufficientAuthenticationExc
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * REST API endpoints for product browsing, search, filtering, and admin product management.
@@ -34,15 +41,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProductController {
 
     private final ProductService productService;
+    private final ProductImageService productImageService;
 
-    public ProductController(ProductService productService) {
+    public ProductController(ProductService productService, ProductImageService productImageService) {
         this.productService = productService;
+        this.productImageService = productImageService;
     }
 
     @GetMapping
     public ResponseEntity<PagedResponse<ProductResponse>> getProducts(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String category,
+            @RequestParam(required = false) BigDecimal minPrice,
+            @RequestParam(required = false) BigDecimal maxPrice,
             @RequestParam(required = false) Boolean active,
             @RequestParam(defaultValue = "false") boolean includeInactive,
             @RequestParam(defaultValue = "createdAt") String sortBy,
@@ -55,7 +66,9 @@ public class ProductController {
             requireAdminForInactive(authentication);
         }
         return ResponseEntity.ok(
-                productService.getProducts(search, category, active, includeInactive, sortBy, sortDir, page, size)
+                productService.getProducts(
+                        search, category, minPrice, maxPrice, active, includeInactive, sortBy, sortDir, page, size
+                )
         );
     }
 
@@ -111,6 +124,54 @@ public class ProductController {
             throw new BadRequestException("Product ID must be a positive number.");
         }
         return ResponseEntity.ok(productService.permanentlyDeleteProduct(id));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping(value = "/{id}/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ProductResponse> uploadProductImages(
+            @PathVariable Long id,
+            @RequestPart("files") List<MultipartFile> files,
+            @RequestParam(required = false) Integer primaryIndex
+    ) {
+        ProductResponse updated = productImageService.uploadImages(id, files, primaryIndex);
+        return ResponseEntity.status(HttpStatus.CREATED).body(updated);
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PutMapping(value = "/{id}/images/{imageId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ProductResponse> replaceProductImage(
+            @PathVariable Long id,
+            @PathVariable Long imageId,
+            @RequestPart("file") MultipartFile file
+    ) {
+        return ResponseEntity.ok(productImageService.replaceImage(id, imageId, file));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PatchMapping("/{id}/images/{imageId}/primary")
+    public ResponseEntity<ProductResponse> setPrimaryProductImage(
+            @PathVariable Long id,
+            @PathVariable Long imageId
+    ) {
+        return ResponseEntity.ok(productImageService.setPrimaryImage(id, imageId));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PutMapping("/{id}/images/order")
+    public ResponseEntity<ProductResponse> reorderProductImages(
+            @PathVariable Long id,
+            @Valid @RequestBody ReorderProductImagesRequest request
+    ) {
+        return ResponseEntity.ok(productImageService.reorderImages(id, request.imageIds()));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @DeleteMapping("/{id}/images/{imageId}")
+    public ResponseEntity<ProductResponse> deleteProductImage(
+            @PathVariable Long id,
+            @PathVariable Long imageId
+    ) {
+        return ResponseEntity.ok(productImageService.deleteImage(id, imageId));
     }
 
     private static void requireAdminForInactive(Authentication authentication) {

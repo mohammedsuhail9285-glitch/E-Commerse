@@ -12,7 +12,7 @@ import {
 import { getProductById, extractApiError } from '../services/productService';
 import { formatINR } from '../utils/formatCurrency';
 import { useCart } from '../hooks/useCart';
-import ProductImage from '../components/product/ProductImage';
+import ProductGallery from '../components/product/ProductGallery';
 import Loading from '../components/common/Loading';
 import AlertBanner from '../components/common/AlertBanner';
 
@@ -110,14 +110,7 @@ export function ProductDetails() {
       </nav>
 
       <div className="grid grid-cols-1 gap-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:grid-cols-2 lg:p-8">
-        <div className="aspect-[4/3] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
-          <ProductImage
-            src={product.imageUrl}
-            alt={product.name}
-            iconSize="h-14 w-14"
-            className="h-full w-full object-cover"
-          />
-        </div>
+        <ProductGallery product={product} />
 
         <div className="flex flex-col">
           <div className="flex flex-wrap items-center gap-2">

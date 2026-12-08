@@ -1,6 +1,10 @@
 spring:
   application:
     name: ecommerce-backend
+  servlet:
+    multipart:
+      max-file-size: ${MULTIPART_MAX_FILE_SIZE:6MB}
+      max-request-size: ${MULTIPART_MAX_REQUEST_SIZE:30MB}
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/ecommerce_db}
     username: ${DB_USERNAME:postgres}
@@ -56,3 +60,12 @@ app:
       key-id: ${RAZORPAY_KEY_ID:}
       key-secret: ${RAZORPAY_KEY_SECRET:}
       webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+  storage:
+    cloudinary:
+      cloud-name: ${CLOUDINARY_CLOUD_NAME:}
+      api-key: ${CLOUDINARY_API_KEY:}
+      api-secret: ${CLOUDINARY_API_SECRET:}
+      folder: ${CLOUDINARY_UPLOAD_FOLDER:shopsphere/products}
+  product-images:
+    max-file-size-bytes: ${PRODUCT_IMAGE_MAX_BYTES:5242880}
+    max-images-per-product: ${PRODUCT_IMAGE_MAX_PER_PRODUCT:10}
