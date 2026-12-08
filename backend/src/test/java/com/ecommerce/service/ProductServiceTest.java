@@ -8,12 +8,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ecommerce.dto.PagedResponse;
+import com.ecommerce.dto.ProductPermanentDeleteResponse;
 import com.ecommerce.dto.ProductRequest;
 import com.ecommerce.dto.ProductResponse;
 import com.ecommerce.entity.Product;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.DuplicateResourceException;
+import com.ecommerce.exception.ResourceInUseException;
 import com.ecommerce.exception.ResourceNotFoundException;
+import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -21,6 +24,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -28,12 +32,14 @@ import org.springframework.data.jpa.domain.Specification;
 class ProductServiceTest {
 
     private ProductRepository productRepository;
+    private OrderRepository orderRepository;
     private ProductService productService;
 
     @BeforeEach
     void setUp() {
         productRepository = mock(ProductRepository.class);
-        productService = new ProductService(productRepository);
+        orderRepository = mock(OrderRepository.class);
+        productService = new ProductService(productRepository, orderRepository);
     }
 
     @Test
@@ -161,6 +167,51 @@ class ProductServiceTest {
         assertThatThrownBy(() -> productService.getProducts(
                 null, null, null, false, "invalidField", "asc", 0, 12
         )).isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void permanentlyDeleteProductRemovesUnreferencedProduct() {
+        Product existing = buildSampleProduct(11L, "Desk Lamp", "HOM-11", false);
+        when(productRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(existing));
+        when(orderRepository.countOrderItemReferences(11L)).thenReturn(0L);
+
+        ProductPermanentDeleteResponse result = productService.permanentlyDeleteProduct(11L);
+
+        assertThat(result.deleted()).isTrue();
+        assertThat(result.id()).isEqualTo(11L);
+        assertThat(result.sku()).isEqualTo("HOM-11");
+        verify(productRepository).delete(existing);
+        verify(productRepository).flush();
+    }
+
+    @Test
+    void permanentlyDeleteProductRejectsInvalidIdMissingProductAndOrderReferences() {
+        assertThatThrownBy(() -> productService.permanentlyDeleteProduct(0L))
+                .isInstanceOf(BadRequestException.class);
+
+        when(productRepository.findByIdForUpdate(404L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> productService.permanentlyDeleteProduct(404L))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        Product referenced = buildSampleProduct(12L, "Mechanical Keyboard", "ELC-12", true);
+        when(productRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(referenced));
+        when(orderRepository.countOrderItemReferences(12L)).thenReturn(3L);
+
+        assertThatThrownBy(() -> productService.permanentlyDeleteProduct(12L))
+                .isInstanceOf(ResourceInUseException.class)
+                .hasMessageContaining("referenced by existing customer orders")
+                .hasMessageContaining("Deactivate");
+        verify(productRepository, org.mockito.Mockito.never()).delete(any(Product.class));
+
+        Product concurrentRace = buildSampleProduct(13L, "USB Hub", "ELC-13", true);
+        when(productRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(concurrentRace));
+        when(orderRepository.countOrderItemReferences(13L)).thenReturn(0L);
+        org.mockito.Mockito.doThrow(new DataIntegrityViolationException("fk_order_item_product"))
+                .when(productRepository).flush();
+
+        assertThatThrownBy(() -> productService.permanentlyDeleteProduct(13L))
+                .isInstanceOf(ResourceInUseException.class)
+                .hasMessageContaining("Deactivate");
     }
 
     private static Product buildSampleProduct(Long id, String name, String sku, boolean active) {

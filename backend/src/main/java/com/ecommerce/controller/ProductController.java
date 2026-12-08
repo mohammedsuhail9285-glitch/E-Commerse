@@ -1,8 +1,10 @@
 package com.ecommerce.controller;
 
 import com.ecommerce.dto.PagedResponse;
+import com.ecommerce.dto.ProductPermanentDeleteResponse;
 import com.ecommerce.dto.ProductRequest;
 import com.ecommerce.dto.ProductResponse;
+import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.ForbiddenOperationException;
 import com.ecommerce.service.ProductService;
 import jakarta.validation.Valid;
@@ -100,6 +102,15 @@ public class ProductController {
     @DeleteMapping("/{id}")
     public ResponseEntity<ProductResponse> deactivateProduct(@PathVariable Long id) {
         return ResponseEntity.ok(productService.deactivateProduct(id));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @DeleteMapping("/{id}/permanent")
+    public ResponseEntity<ProductPermanentDeleteResponse> permanentlyDeleteProduct(@PathVariable Long id) {
+        if (id == null || id <= 0) {
+            throw new BadRequestException("Product ID must be a positive number.");
+        }
+        return ResponseEntity.ok(productService.permanentlyDeleteProduct(id));
     }
 
     private static void requireAdminForInactive(Authentication authentication) {

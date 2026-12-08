@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { AdminDashboardView } from './AdminDashboard.jsx';
 import { AdminOrdersView } from './AdminOrders.jsx';
 import { AdminOrderDetailsView } from './AdminOrderDetails.jsx';
+import { AdminProductsView } from './AdminProducts.jsx';
 
 function renderWithRouter(element, initialPath = '/admin/dashboard') {
   return renderToStaticMarkup(
@@ -247,4 +248,69 @@ test('AdminOrderDetailsView renders customer details, delivery address, items, p
   );
   assert.match(terminalHtml, /No delivery address recorded/);
   assert.match(terminalHtml, /No further status transitions available/);
+});
+
+test('AdminProductsView renders Deactivate and Delete Permanently actions, confirmation dialog, success, and blocked error states', () => {
+  const sampleProduct = {
+    id: 14,
+    name: 'Travel Adapter Pro',
+    sku: 'ACC-TRV-14',
+    brand: 'Belkin',
+    category: 'Accessories',
+    price: 2499,
+    stockQuantity: 10,
+    active: true,
+    imageUrl: null,
+  };
+
+  const confirmHtml = renderWithRouter(
+    React.createElement(AdminProductsView, {
+      productsPage: {
+        content: [sampleProduct],
+        page: 0,
+        size: 15,
+        totalElements: 1,
+        totalPages: 1,
+        first: true,
+        last: true,
+      },
+      categories: ['Accessories'],
+      permanentDeleteTarget: sampleProduct,
+      feedback: {
+        variant: 'success',
+        message: 'Product "Old Mouse" (ELC-OLD-01) was permanently deleted.',
+      },
+    }),
+    '/admin/products'
+  );
+
+  assert.match(confirmHtml, /Travel Adapter Pro/);
+  assert.match(confirmHtml, /Deactivate/);
+  assert.match(confirmHtml, /Delete Permanently/);
+  assert.match(confirmHtml, /Permanently Delete Product/);
+  assert.match(confirmHtml, /Permanent deletion cannot be undone/);
+  assert.match(confirmHtml, /Old Mouse.*was permanently deleted/);
+
+  const blockedHtml = renderWithRouter(
+    React.createElement(AdminProductsView, {
+      productsPage: {
+        content: [sampleProduct],
+        page: 0,
+        size: 15,
+        totalElements: 1,
+        totalPages: 1,
+        first: true,
+        last: true,
+      },
+      feedback: {
+        variant: 'error',
+        message:
+          'Cannot permanently delete "Travel Adapter Pro" (ACC-TRV-14) because it is referenced by existing customer orders. Deactivate the product instead.',
+      },
+    }),
+    '/admin/products'
+  );
+
+  assert.match(blockedHtml, /referenced by existing customer orders/);
+  assert.match(blockedHtml, /Deactivate the product instead/);
 });

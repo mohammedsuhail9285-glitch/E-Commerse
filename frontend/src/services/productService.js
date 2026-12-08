@@ -80,6 +80,14 @@ export async function deactivateProduct(id) {
 }
 
 /**
+ * Permanently deletes an unreferenced product record from PostgreSQL.
+ */
+export async function permanentlyDeleteProduct(id) {
+  const response = await api.delete(`/products/${encodeURIComponent(id)}/permanent`);
+  return response.data;
+}
+
+/**
  * Extracts a clean user-facing error message and field errors from Axios failures.
  */
 export function extractApiError(error, fallbackMessage = 'Something went wrong. Please try again.') {

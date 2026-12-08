@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -23,6 +24,7 @@ import com.ecommerce.dto.AdminOrderDetailResponse;
 import com.ecommerce.dto.AuthResponse;
 import com.ecommerce.dto.OrderItemResponse;
 import com.ecommerce.dto.OrderResponse;
+import com.ecommerce.dto.ProductPermanentDeleteResponse;
 import com.ecommerce.dto.ProductResponse;
 import com.ecommerce.dto.ShippingAddressResponse;
 import com.ecommerce.dto.UserResponse;
@@ -256,6 +258,19 @@ class CsrfProtectionTest {
                         .content(productPayload))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.sku").value("ELC-10"));
+
+        when(productService.permanentlyDeleteProduct(2L)).thenReturn(
+                new ProductPermanentDeleteResponse(true, 2L, "Keyboard", "ELC-10", "Deleted")
+        );
+        mockMvc.perform(delete("/api/products/2/permanent")
+                        .cookie(adminAuthCookie))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/products/2/permanent")
+                        .cookie(adminAuthCookie, csrf.cookie())
+                        .header(csrf.headerName(), csrf.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deleted").value(true));
 
         // Admin order status transition: rejected without CSRF, allowed with CSRF
         AdminOrderDetailResponse updatedOrder = new AdminOrderDetailResponse(

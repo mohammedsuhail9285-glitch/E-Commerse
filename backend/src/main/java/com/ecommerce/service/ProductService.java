@@ -1,19 +1,23 @@
 package com.ecommerce.service;
 
 import com.ecommerce.dto.PagedResponse;
+import com.ecommerce.dto.ProductPermanentDeleteResponse;
 import com.ecommerce.dto.ProductRequest;
 import com.ecommerce.dto.ProductResponse;
 import com.ecommerce.entity.Product;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.DuplicateResourceException;
+import com.ecommerce.exception.ResourceInUseException;
 import com.ecommerce.exception.ResourceNotFoundException;
 import com.ecommerce.mapper.ProductMapper;
+import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
 import jakarta.persistence.criteria.Predicate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -35,9 +39,11 @@ public class ProductService {
     private static final int MAX_PAGE_SIZE = 50;
 
     private final ProductRepository productRepository;
+    private final OrderRepository orderRepository;
 
-    public ProductService(ProductRepository productRepository) {
+    public ProductService(ProductRepository productRepository, OrderRepository orderRepository) {
         this.productRepository = productRepository;
+        this.orderRepository = orderRepository;
     }
 
     /**
@@ -132,6 +138,43 @@ public class ProductService {
         existing.setActive(Boolean.FALSE);
         Product saved = productRepository.save(existing);
         return ProductMapper.toResponse(saved);
+    }
+
+    /**
+     * Permanently deletes a product only when no customer order items reference it.
+     */
+    @Transactional
+    public ProductPermanentDeleteResponse permanentlyDeleteProduct(Long id) {
+        if (id == null || id <= 0) {
+            throw new BadRequestException("Product ID must be a positive number.");
+        }
+
+        Product existing = productRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id));
+
+        if (orderRepository.countOrderItemReferences(id) > 0) {
+            throw new ResourceInUseException(buildOrderReferenceConflictMessage(existing));
+        }
+
+        try {
+            productRepository.delete(existing);
+            productRepository.flush();
+        } catch (DataIntegrityViolationException ex) {
+            throw new ResourceInUseException(buildOrderReferenceConflictMessage(existing), ex);
+        }
+
+        return new ProductPermanentDeleteResponse(
+                true,
+                existing.getId(),
+                existing.getName(),
+                existing.getSku(),
+                "Product \"" + existing.getName() + "\" (" + existing.getSku() + ") was permanently deleted."
+        );
+    }
+
+    private static String buildOrderReferenceConflictMessage(Product existing) {
+        return "Cannot permanently delete \"" + existing.getName() + "\" (" + existing.getSku()
+                + ") because it is referenced by existing customer orders. Deactivate the product instead to hide it from the catalogue while preserving order history.";
     }
 
     /**

@@ -15,8 +15,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.ecommerce.config.SecurityConfig;
 import com.ecommerce.dto.PagedResponse;
+import com.ecommerce.dto.ProductPermanentDeleteResponse;
 import com.ecommerce.dto.ProductResponse;
 import com.ecommerce.exception.DuplicateResourceException;
+import com.ecommerce.exception.ResourceInUseException;
 import com.ecommerce.exception.ResourceNotFoundException;
 import com.ecommerce.security.JwtAuthenticationFilter;
 import com.ecommerce.security.JwtService;
@@ -213,6 +215,46 @@ class ProductControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
+    void permanentlyDeleteProductHandlesSuccessMissingInvalidAndOrderConflict() throws Exception {
+        when(productService.permanentlyDeleteProduct(2L)).thenReturn(
+                new ProductPermanentDeleteResponse(
+                        true,
+                        2L,
+                        "Keyboard Pro",
+                        "ELC-02",
+                        "Product \"Keyboard Pro\" (ELC-02) was permanently deleted."
+                )
+        );
+
+        mockMvc.perform(delete("/api/products/2/permanent").with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deleted").value(true))
+                .andExpect(jsonPath("$.id").value(2))
+                .andExpect(jsonPath("$.sku").value("ELC-02"));
+
+        when(productService.permanentlyDeleteProduct(99L))
+                .thenThrow(new ResourceNotFoundException("Product not found with id: 99"));
+        mockMvc.perform(delete("/api/products/99/permanent").with(csrf()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Product not found with id: 99"));
+
+        mockMvc.perform(delete("/api/products/0/permanent").with(csrf()))
+                .andExpect(status().isBadRequest());
+
+        when(productService.permanentlyDeleteProduct(5L))
+                .thenThrow(new ResourceInUseException(
+                        "Cannot permanently delete \"Keyboard Pro\" (ELC-02) because it is referenced by existing customer orders. Deactivate the product instead to hide it from the catalogue while preserving order history."
+                ));
+        mockMvc.perform(delete("/api/products/5/permanent").with(csrf()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value(
+                        "Cannot permanently delete \"Keyboard Pro\" (ELC-02) because it is referenced by existing customer orders. Deactivate the product instead to hide it from the catalogue while preserving order history."
+                ));
+    }
+
+    @Test
     @WithMockUser(roles = "CUSTOMER")
     void customerCannotMutateProductsOrViewInactiveCatalog() throws Exception {
         String payload = """
@@ -242,6 +284,9 @@ class ProductControllerTest {
         mockMvc.perform(delete("/api/products/2").with(csrf()))
                 .andExpect(status().isForbidden());
 
+        mockMvc.perform(delete("/api/products/2/permanent").with(csrf()))
+                .andExpect(status().isForbidden());
+
         mockMvc.perform(get("/api/products").param("includeInactive", "true"))
                 .andExpect(status().isForbidden());
     }
@@ -251,6 +296,9 @@ class ProductControllerTest {
         mockMvc.perform(post("/api/products")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(delete("/api/products/2/permanent"))
                 .andExpect(status().isUnauthorized());
 
         mockMvc.perform(get("/api/products").param("includeInactive", "true"))

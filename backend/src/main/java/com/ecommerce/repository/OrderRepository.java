@@ -73,4 +73,7 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
             + "WHERE o.paymentStatus = com.ecommerce.entity.PaymentStatus.PAID "
             + "AND o.status <> com.ecommerce.entity.OrderStatus.CANCELLED")
     BigDecimal sumPaidOrderRevenue();
+
+    @Query("SELECT COUNT(oi) FROM OrderItem oi WHERE oi.product.id = :productId")
+    long countOrderItemReferences(@Param("productId") Long productId);
 }
