@@ -76,10 +76,20 @@ public class SecurityConfig {
         this.accessDeniedHandler = accessDeniedHandler;
         this.rateLimitPropertiesProvider = rateLimitPropertiesProvider;
         this.jsonMapperProvider = jsonMapperProvider;
-        this.allowedOrigins = Arrays.stream(allowedOriginsCsv.split(","))
+        this.allowedOrigins = parseAllowedOrigins(allowedOriginsCsv);
+    }
+
+    private static List<String> parseAllowedOrigins(String allowedOriginsCsv) {
+        List<String> origins = Arrays.stream(allowedOriginsCsv.split(","))
                 .map(String::trim)
                 .filter(origin -> !origin.isEmpty())
                 .toList();
+        if (origins.stream().anyMatch(origin -> origin.contains("*"))) {
+            throw new IllegalArgumentException(
+                    "CORS allowed origins must be explicit origins without '*' when credentials are enabled."
+            );
+        }
+        return origins;
     }
 
     @Bean

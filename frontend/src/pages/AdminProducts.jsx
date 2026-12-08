@@ -123,11 +123,6 @@ export function AdminProductsView({
 
       <AdminNav />
 
-      <AlertBanner
-        variant="info"
-        message="Local Development Notice: This interface and its write APIs are open for Phase 2 local development only. Spring Security authentication and ADMIN role authorization will be enforced in Phase 5 before public deployment."
-      />
-
       {feedback?.message && (
         <AlertBanner
           variant={feedback.variant}

@@ -13,15 +13,10 @@ public record HealthResponse(
         DatabaseHealth database
 ) {
     /**
-     * Represents PostgreSQL database connectivity details.
+     * Represents sanitized database operational connectivity status for public health checks.
      */
     public record DatabaseHealth(
-            String status,
-            String databaseProduct,
-            String databaseVersion,
-            String databaseName,
-            String url,
-            String error
+            String status
     ) {
     }
 }

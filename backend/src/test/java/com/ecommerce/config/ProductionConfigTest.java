@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -80,5 +82,32 @@ class ProductionConfigTest {
                 .run(context ->
                         assertThat(context).doesNotHaveBean(OrderSequenceInitializer.class)
                 );
+    }
+
+    @Test
+    void renderBlueprintDeclaresRazorpayAndCoreVariablesWithoutHardcodedSecrets() throws Exception {
+        Path renderYaml = Files.exists(Path.of("render.yaml"))
+                ? Path.of("render.yaml")
+                : Path.of("..", "render.yaml");
+        assertThat(renderYaml).exists();
+
+        String content = Files.readString(renderYaml);
+
+        for (String requiredKey : new String[]{
+                "DB_URL",
+                "DB_USERNAME",
+                "DB_PASSWORD",
+                "JWT_SECRET",
+                "ADMIN_BOOTSTRAP_EMAIL",
+                "ADMIN_BOOTSTRAP_PASSWORD",
+                "CORS_ALLOWED_ORIGINS",
+                "RAZORPAY_KEY_ID",
+                "RAZORPAY_KEY_SECRET",
+                "RAZORPAY_WEBHOOK_SECRET"
+        }) {
+            assertThat(content).containsPattern("(?m)^\\s*-\\s*key:\\s*" + requiredKey + "\\s*$\\R\\s*sync:\\s*false\\s*$");
+        }
+
+        assertThat(content).doesNotContain("rzp_live_", "rzp_test_");
     }
 }

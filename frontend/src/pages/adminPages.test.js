@@ -290,6 +290,7 @@ test('AdminProductsView renders Deactivate and Delete Permanently actions, confi
   assert.match(confirmHtml, /Permanently Delete Product/);
   assert.match(confirmHtml, /Permanent deletion cannot be undone/);
   assert.match(confirmHtml, /Old Mouse.*was permanently deleted/);
+  assert.doesNotMatch(confirmHtml, /Local Development Notice|Phase 2/i);
 
   const blockedHtml = renderWithRouter(
     React.createElement(AdminProductsView, {

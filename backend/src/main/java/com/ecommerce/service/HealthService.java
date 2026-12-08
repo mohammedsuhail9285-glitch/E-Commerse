@@ -3,41 +3,35 @@ package com.ecommerce.service;
 import com.ecommerce.dto.HealthResponse;
 import com.ecommerce.dto.HealthResponse.DatabaseHealth;
 import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
-import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * Verifies live backend and PostgreSQL database connectivity.
+ * Verifies live backend and database connectivity without exposing internal details publicly.
  */
 @Service
 public class HealthService {
 
+    private static final Logger log = LoggerFactory.getLogger(HealthService.class);
     private static final Pattern CREDENTIAL_IN_URI_PATTERN = Pattern.compile("(://)([^/\\s]+)@");
     private static final Pattern PASSWORD_KEY_VALUE_PATTERN =
             Pattern.compile("(?i)(password\\s*[=:]\\s*)([^\\s;&,]+)");
 
     private final DataSource dataSource;
-    private final String sanitizedJdbcUrl;
-    private final String fallbackDatabaseName;
 
-    public HealthService(
-            DataSource dataSource,
-            @Value("${spring.datasource.url:}") String configuredJdbcUrl
-    ) {
+    public HealthService(DataSource dataSource) {
         this.dataSource = dataSource;
-        this.sanitizedJdbcUrl = sanitizeJdbcUrl(configuredJdbcUrl);
-        this.fallbackDatabaseName = extractDatabaseName(this.sanitizedJdbcUrl);
     }
 
     /**
-     * Executes a live PostgreSQL validation query and builds a structured health summary.
+     * Executes a lightweight validation query and returns only safe operational status fields.
      */
     public HealthResponse checkHealth() {
         DatabaseHealth dbHealth = probeDatabase();
@@ -47,8 +41,8 @@ public class HealthService {
                 dbUp ? "UP" : "DEGRADED",
                 "ecommerce-backend",
                 dbUp
-                        ? "Backend API is running and connected to PostgreSQL."
-                        : "Backend API is running, but PostgreSQL is currently unreachable.",
+                        ? "Backend API is running and database is operational."
+                        : "Backend API is running, but the database is currently unreachable.",
                 Instant.now(),
                 dbHealth
         );
@@ -56,74 +50,19 @@ public class HealthService {
 
     private DatabaseHealth probeDatabase() {
         try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement("SELECT 1, current_database()");
+             PreparedStatement statement = connection.prepareStatement("SELECT 1");
              ResultSet resultSet = statement.executeQuery()) {
 
             if (resultSet.next() && resultSet.getInt(1) == 1) {
-                DatabaseMetaData metaData = connection.getMetaData();
-                String databaseName = resultSet.getString(2);
-                if (databaseName == null || databaseName.isBlank()) {
-                    databaseName = connection.getCatalog();
-                }
-                if (databaseName == null || databaseName.isBlank()) {
-                    databaseName = fallbackDatabaseName;
-                }
-                String safeUrl = sanitizeJdbcUrl(metaData.getURL());
-                if ("not-configured".equals(safeUrl)) {
-                    safeUrl = sanitizedJdbcUrl;
-                }
-
-                return new DatabaseHealth(
-                        "UP",
-                        metaData.getDatabaseProductName(),
-                        metaData.getDatabaseProductVersion(),
-                        databaseName,
-                        safeUrl,
-                        null
-                );
+                return new DatabaseHealth("UP");
             }
 
-            return new DatabaseHealth(
-                    "DOWN",
-                    "PostgreSQL",
-                    null,
-                    fallbackDatabaseName,
-                    sanitizedJdbcUrl,
-                    "Validation query SELECT 1 returned an unexpected result."
-            );
+            log.warn("Database health validation query SELECT 1 returned an unexpected result.");
+            return new DatabaseHealth("DOWN");
         } catch (SQLException ex) {
-            return new DatabaseHealth(
-                    "DOWN",
-                    "PostgreSQL",
-                    null,
-                    fallbackDatabaseName,
-                    sanitizedJdbcUrl,
-                    maskSensitiveData(extractRootMessage(ex))
-            );
+            log.warn("Database health check failed: {}", maskSensitiveData(extractRootMessage(ex)));
+            return new DatabaseHealth("DOWN");
         }
-    }
-
-    static String sanitizeJdbcUrl(String url) {
-        if (url == null || url.isBlank()) {
-            return "not-configured";
-        }
-        String trimmed = url.trim();
-        int queryIdx = trimmed.indexOf('?');
-        String withoutQuery = queryIdx >= 0 ? trimmed.substring(0, queryIdx) : trimmed;
-        return CREDENTIAL_IN_URI_PATTERN.matcher(withoutQuery).replaceAll("$1");
-    }
-
-    static String extractDatabaseName(String sanitizedJdbcUrl) {
-        if (sanitizedJdbcUrl == null || sanitizedJdbcUrl.isBlank() || "not-configured".equals(sanitizedJdbcUrl)) {
-            return null;
-        }
-        int schemeIdx = sanitizedJdbcUrl.indexOf("://");
-        String afterScheme = schemeIdx >= 0 ? sanitizedJdbcUrl.substring(schemeIdx + 3) : sanitizedJdbcUrl;
-        int slashIdx = afterScheme.indexOf('/');
-        if (slashIdx < 0 || slashIdx == afterScheme.length() - 1) {
-            return null;
-        }
-        return afterScheme.substring(slashIdx + 1);
     }
 
     private static String extractRootMessage(Throwable throwable) {
@@ -135,7 +74,7 @@ public class HealthService {
         return (message == null || message.isBlank()) ? current.getClass().getSimpleName() : message;
     }
 
-    private static String maskSensitiveData(String text) {
+    static String maskSensitiveData(String text) {
         if (text == null) {
             return null;
         }

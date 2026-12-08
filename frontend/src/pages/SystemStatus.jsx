@@ -35,35 +35,10 @@ function StatusBadge({ status }) {
   );
 }
 
-export function SystemStatus() {
-  const [health, setHealth] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  const fetchHealth = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const response = await api.get('/health');
-      setHealth(response.data);
-    } catch (err) {
-      setHealth(null);
-      setError(
-        err.response?.data?.message ||
-          err.message ||
-          'Unable to reach backend health endpoint.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchHealth();
-  }, [fetchHealth]);
-
+export function SystemStatusView({ health = null, loading = false, error = '', onRefresh }) {
   const backendStatus = error ? 'DOWN' : health?.status || 'CHECKING';
   const dbStatus = error ? 'UNKNOWN' : health?.database?.status || 'DOWN';
+  const originLabel = typeof window !== 'undefined' ? window.location.origin : 'Browser origin';
 
   return (
     <div className="space-y-6">
@@ -71,13 +46,13 @@ export function SystemStatus() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">System Health &amp; Connectivity</h1>
           <p className="mt-1 text-sm text-slate-600">
-            Live verification of frontend, Spring Boot REST API, and PostgreSQL connectivity.
+            Live operational status of frontend, Spring Boot REST API, and database connectivity.
           </p>
         </div>
 
         <button
           type="button"
-          onClick={fetchHealth}
+          onClick={onRefresh}
           disabled={loading}
           className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
@@ -105,7 +80,7 @@ export function SystemStatus() {
             Vite, JavaScript, Tailwind CSS, Axios, and React Router are active.
           </p>
           <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
-            Origin: <span className="font-mono text-slate-700">{window.location.origin}</span>
+            Origin: <span className="font-mono text-slate-700">{originLabel}</span>
           </div>
         </section>
 
@@ -135,22 +110,62 @@ export function SystemStatus() {
             </div>
             <StatusBadge status={loading ? 'CHECKING' : dbStatus} />
           </div>
-          <h2 className="mt-4 text-base font-semibold text-slate-900">PostgreSQL Database</h2>
+          <h2 className="mt-4 text-base font-semibold text-slate-900">Database Service</h2>
           <p className="mt-1 text-sm text-slate-600">
-            {health?.database?.status === 'UP'
-              ? `${health.database.databaseProduct} (${health.database.databaseVersion}) — ${health.database.databaseName}`
-              : health?.database?.error ||
-                (loading ? 'Checking database connectivity...' : 'Status unavailable')}
+            {loading
+              ? 'Checking database connectivity...'
+              : health?.database?.status === 'UP'
+                ? 'Database connectivity probe succeeded.'
+                : error
+                  ? 'Unable to verify database connectivity while backend is unreachable.'
+                  : 'Database is currently unreachable.'}
           </p>
           <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
-            JDBC Target:{' '}
-            <span className="break-all font-mono text-slate-700">
-              {health?.database?.url || 'Configured via backend env'}
+            Connection Details:{' '}
+            <span className="font-medium text-slate-700">
+              Protected on public endpoint
             </span>
           </div>
         </section>
       </div>
     </div>
+  );
+}
+
+export function SystemStatus() {
+  const [health, setHealth] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const fetchHealth = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await api.get('/health');
+      setHealth(response.data);
+    } catch (err) {
+      setHealth(null);
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          'Unable to reach backend health endpoint.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchHealth();
+  }, [fetchHealth]);
+
+  return (
+    <SystemStatusView
+      health={health}
+      loading={loading}
+      error={error}
+      onRefresh={fetchHealth}
+    />
   );
 }
 

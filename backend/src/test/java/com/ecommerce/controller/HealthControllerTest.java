@@ -1,5 +1,6 @@
 package com.ecommerce.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -22,6 +23,9 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @WebMvcTest(HealthController.class)
 @Import({
@@ -37,6 +41,9 @@ class HealthControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private JsonMapper jsonMapper;
+
     @MockitoBean
     private HealthService healthService;
 
@@ -44,58 +51,58 @@ class HealthControllerTest {
     private ShopSphereUserDetailsService userDetailsService;
 
     @Test
-    void getHealthReturnsUpWhenPostgreSqlIsConnected() throws Exception {
+    void getHealthReturnsOnlySafeOperationalFieldsWhenConnected() throws Exception {
         HealthResponse response = new HealthResponse(
                 "UP",
                 "ecommerce-backend",
-                "Backend API is running and connected to PostgreSQL.",
+                "Backend API is running and database is operational.",
                 Instant.parse("2026-12-02T04:00:00Z"),
-                new DatabaseHealth(
-                        "UP",
-                        "PostgreSQL",
-                        "19.0",
-                        "ecommerce_db",
-                        "jdbc:postgresql://localhost:5432/ecommerce_db",
-                        null
-                )
+                new DatabaseHealth("UP")
         );
         when(healthService.checkHealth()).thenReturn(response);
 
-        mockMvc.perform(get("/api/health"))
+        MvcResult result = mockMvc.perform(get("/api/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"))
                 .andExpect(jsonPath("$.service").value("ecommerce-backend"))
+                .andExpect(jsonPath("$.message").value("Backend API is running and database is operational."))
                 .andExpect(jsonPath("$.database.status").value("UP"))
-                .andExpect(jsonPath("$.database.databaseProduct").value("PostgreSQL"))
-                .andExpect(jsonPath("$.database.databaseVersion").value("19.0"))
-                .andExpect(jsonPath("$.database.databaseName").value("ecommerce_db"))
-                .andExpect(jsonPath("$.database.url").value("jdbc:postgresql://localhost:5432/ecommerce_db"));
+                .andExpect(jsonPath("$.database.databaseProduct").doesNotExist())
+                .andExpect(jsonPath("$.database.databaseVersion").doesNotExist())
+                .andExpect(jsonPath("$.database.databaseName").doesNotExist())
+                .andExpect(jsonPath("$.database.url").doesNotExist())
+                .andExpect(jsonPath("$.database.error").doesNotExist())
+                .andReturn();
+
+        JsonNode root = jsonMapper.readTree(result.getResponse().getContentAsString());
+        assertThat(root.propertyNames()).containsExactlyInAnyOrder("status", "service", "message", "timestamp", "database");
+        assertThat(root.get("database").propertyNames()).containsExactly("status");
     }
 
     @Test
-    void getHealthReturnsDegradedWhenPostgreSqlIsDown() throws Exception {
+    void getHealthReturnsDegradedWithoutExposingInternalDetailsWhenDatabaseIsDown() throws Exception {
         HealthResponse response = new HealthResponse(
                 "DEGRADED",
                 "ecommerce-backend",
-                "Backend API is running, but PostgreSQL is currently unreachable.",
+                "Backend API is running, but the database is currently unreachable.",
                 Instant.parse("2026-12-02T04:00:00Z"),
-                new DatabaseHealth(
-                        "DOWN",
-                        "PostgreSQL",
-                        null,
-                        "ecommerce_db",
-                        "jdbc:postgresql://localhost:5432/ecommerce_db",
-                        "Connection refused"
-                )
+                new DatabaseHealth("DOWN")
         );
         when(healthService.checkHealth()).thenReturn(response);
 
-        mockMvc.perform(get("/api/health"))
+        MvcResult result = mockMvc.perform(get("/api/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DEGRADED"))
+                .andExpect(jsonPath("$.service").value("ecommerce-backend"))
                 .andExpect(jsonPath("$.database.status").value("DOWN"))
-                .andExpect(jsonPath("$.database.databaseProduct").value("PostgreSQL"))
-                .andExpect(jsonPath("$.database.databaseName").value("ecommerce_db"))
-                .andExpect(jsonPath("$.database.error").value("Connection refused"));
+                .andExpect(jsonPath("$.database.databaseProduct").doesNotExist())
+                .andExpect(jsonPath("$.database.databaseVersion").doesNotExist())
+                .andExpect(jsonPath("$.database.databaseName").doesNotExist())
+                .andExpect(jsonPath("$.database.url").doesNotExist())
+                .andExpect(jsonPath("$.database.error").doesNotExist())
+                .andReturn();
+
+        String body = result.getResponse().getContentAsString();
+        assertThat(body).doesNotContain("jdbc:", "PostgreSQL", "Connection refused", "neondb", "localhost");
     }
 }
