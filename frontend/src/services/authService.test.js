@@ -45,6 +45,16 @@ test('validateLoginForm and validateRegisterForm enforce required auth field rul
     }),
     {}
   );
+
+  const over72BytePassword = '😀'.repeat(25);
+  const utf8Errors = validateRegisterForm({
+    fullName: 'Aarav Sharma',
+    email: 'aarav@example.com',
+    phone: '',
+    password: over72BytePassword,
+    confirmPassword: over72BytePassword,
+  });
+  assert.equal(utf8Errors.password, 'Password must not exceed 72 UTF-8 bytes.');
 });
 
 test('authService calls expected REST endpoints with withCredentials enabled on api', async () => {

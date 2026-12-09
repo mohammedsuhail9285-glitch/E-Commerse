@@ -99,18 +99,24 @@ class FlywayMigrationAndBackfillTest {
                     .load();
 
             var firstRun = flyway.migrate();
-            assertThat(firstRun.migrationsExecuted).isEqualTo(1);
+            assertThat(firstRun.migrationsExecuted).isEqualTo(2);
 
             MigrationInfo[] applied = flyway.info().applied();
-            assertThat(applied).hasSize(2);
+            assertThat(applied).hasSize(3);
             assertThat(applied[0].getVersion().getVersion()).isEqualTo("1");
             assertThat(applied[0].getType()).isEqualTo(CoreMigrationType.BASELINE);
             assertThat(applied[1].getVersion().getVersion()).isEqualTo("2");
             assertThat(applied[1].getType()).isEqualTo(CoreMigrationType.SQL);
+            assertThat(applied[2].getVersion().getVersion()).isEqualTo("3");
+            assertThat(applied[2].getType()).isEqualTo(CoreMigrationType.SQL);
 
             Long defaultSellerId;
             try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT id, shop_name, slug, approval_status, house_seller, active, commission_rate FROM sellers WHERE slug = 'shopsphere-direct'"
+                    """
+                    SELECT id, shop_name, slug, approval_status, house_seller, active, commission_rate,
+                           owner_name, business_name, business_type, service_cities
+                    FROM sellers WHERE slug = 'shopsphere-direct'
+                    """
             ); ResultSet rs = ps.executeQuery()) {
                 assertThat(rs.next()).isTrue();
                 defaultSellerId = rs.getLong("id");
@@ -119,6 +125,10 @@ class FlywayMigrationAndBackfillTest {
                 assertThat(rs.getBoolean("house_seller")).isTrue();
                 assertThat(rs.getBoolean("active")).isTrue();
                 assertThat(rs.getBigDecimal("commission_rate")).isEqualByComparingTo("0.00");
+                assertThat(rs.getString("owner_name")).isEqualTo("ShopSphere Operations");
+                assertThat(rs.getString("business_name")).isEqualTo("ShopSphere Direct");
+                assertThat(rs.getString("business_type")).isEqualTo("PRIVATE_LIMITED");
+                assertThat(rs.getString("service_cities")).isEqualTo("Pollachi, Coimbatore");
                 assertThat(rs.next()).isFalse();
             }
 
@@ -147,6 +157,7 @@ class FlywayMigrationAndBackfillTest {
             assertSingleCount(conn, "SELECT COUNT(*) FROM orders WHERE id = 201 AND order_number = 'ORD-100001' AND status = 'DELIVERED'", 1L);
             assertSingleCount(conn, "SELECT COUNT(*) FROM order_items WHERE id = 301 AND order_id = 201 AND product_id = 101", 1L);
             assertSingleCount(conn, "SELECT COUNT(*) FROM payments WHERE id = 401 AND order_id = 201 AND razorpay_payment_id = 'pay_legacy_201'", 1L);
+            assertSingleCount(conn, "SELECT COUNT(*) FROM seller_kyc_documents", 0L);
 
             // Enforce NOT NULL and foreign key constraints after backfill
             try (Statement stmt = conn.createStatement()) {

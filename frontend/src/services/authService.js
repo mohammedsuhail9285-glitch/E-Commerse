@@ -128,8 +128,8 @@ export function validateRegisterForm(values = {}) {
     errors.password = 'Password is required.';
   } else if (password.length < 8) {
     errors.password = 'Password must be at least 8 characters long.';
-  } else if (password.length > 72) {
-    errors.password = 'Password must not exceed 72 characters.';
+  } else if (UTF8_ENCODER.encode(password).length > MAX_BCRYPT_BYTES) {
+    errors.password = 'Password must not exceed 72 UTF-8 bytes.';
   }
 
   if (values.confirmPassword !== undefined && values.confirmPassword !== password) {

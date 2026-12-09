@@ -25,7 +25,7 @@ const DATE_FORMATTER = new Intl.DateTimeFormat('en-IN', {
 
 export function Account() {
   const navigate = useNavigate();
-  const { user, isAdmin, logout } = useAuth();
+  const { user, isAdmin, isSeller = false, logout } = useAuth();
 
   const [orders, setOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
@@ -83,6 +83,8 @@ export function Account() {
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                   isAdmin
                     ? 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-600/20'
+                    : isSeller
+                    ? 'bg-sky-50 text-sky-700 ring-1 ring-inset ring-sky-600/20'
                     : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20'
                 }`}
               >
@@ -116,7 +118,22 @@ export function Account() {
               >
                 Manage Products
               </Link>
+              <Link
+                to="/admin/sellers"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                Manage Sellers
+              </Link>
             </>
+          )}
+          {isSeller && (
+            <Link
+              to="/seller/dashboard"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-brand-700"
+            >
+              Seller Portal
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
           )}
           <button
             type="button"

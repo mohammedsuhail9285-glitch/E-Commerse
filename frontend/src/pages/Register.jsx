@@ -9,7 +9,7 @@ import AlertBanner from '../components/common/AlertBanner';
 export function Register() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { loading: authLoading, isAuthenticated, register } = useAuth();
+  const { user, loading: authLoading, isAuthenticated, register } = useAuth();
 
   const [values, setValues] = useState({
     fullName: '',
@@ -30,7 +30,13 @@ export function Register() {
   }, []);
 
   if (isAuthenticated) {
-    return <Navigate to={redirectFrom || '/account'} replace />;
+    const defaultTarget =
+      user?.role === 'ADMIN'
+        ? '/admin/products'
+        : user?.role === 'SELLER'
+        ? '/seller/dashboard'
+        : '/account';
+    return <Navigate to={redirectFrom || defaultTarget} replace />;
   }
 
   const handleFieldChange = (field) => (event) => {
@@ -238,15 +244,26 @@ export function Register() {
           )}
         </button>
 
-        <div className="border-t border-slate-100 pt-4 text-center text-sm text-slate-600">
-          Already registered?{' '}
-          <Link
-            to="/login"
-            state={redirectFrom ? { from: redirectFrom } : undefined}
-            className="font-semibold text-brand-600 transition hover:text-brand-700"
-          >
-            Sign in
-          </Link>
+        <div className="space-y-1.5 border-t border-slate-100 pt-4 text-center text-sm text-slate-600">
+          <p>
+            Already registered?{' '}
+            <Link
+              to="/login"
+              state={redirectFrom ? { from: redirectFrom } : undefined}
+              className="font-semibold text-brand-600 transition hover:text-brand-700"
+            >
+              Sign in
+            </Link>
+          </p>
+          <p className="text-xs text-slate-500">
+            Want to sell products?{' '}
+            <Link
+              to="/sell/register"
+              className="font-semibold text-brand-600 transition hover:text-brand-700"
+            >
+              Register as a Seller
+            </Link>
+          </p>
         </div>
       </form>
     </div>

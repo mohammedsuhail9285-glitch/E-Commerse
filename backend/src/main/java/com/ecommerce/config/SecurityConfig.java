@@ -50,7 +50,8 @@ public class SecurityConfig {
     private static final Set<String> SAFE_HTTP_METHODS = Set.of("GET", "HEAD", "TRACE", "OPTIONS");
     private static final Set<String> ALWAYS_CSRF_PROTECTED_PATHS = Set.of(
             "/api/auth/login",
-            "/api/auth/register"
+            "/api/auth/register",
+            "/api/seller/register"
     );
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
@@ -121,8 +122,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/logout").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/logout", "/api/seller/register").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
+                        .requestMatchers("/api/seller/**").hasRole("SELLER")
                         .requestMatchers(HttpMethod.GET, "/api/products", "/api/products/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/products/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/products/**").hasRole("ADMIN")
@@ -130,7 +132,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.DELETE, "/api/products/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/orders", "/api/orders/lookup").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/payments/create-order", "/api/payments/verify", "/api/payments/failure", "/api/payments/orders/*/cancel", "/api/payments/webhook").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/orders/my-orders", "/api/orders/my-orders/**").hasAnyRole("CUSTOMER", "ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/orders/my-orders", "/api/orders/my-orders/**").hasAnyRole("CUSTOMER", "ADMIN", "SELLER")
                         .requestMatchers(HttpMethod.GET, "/api/orders").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/orders/*").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")

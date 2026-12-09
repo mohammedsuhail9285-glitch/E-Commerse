@@ -7,6 +7,7 @@ import {
   logoutUser,
   registerCustomer,
 } from '../services/authService';
+import { registerSellerAccount } from '../services/sellerService';
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -62,6 +63,14 @@ export function AuthProvider({ children }) {
     return authData.user;
   }, []);
 
+  const registerSeller = useCallback(async (payload) => {
+    const authData = await registerSellerAccount(payload);
+    sessionEpochRef.current += 1;
+    setUser(authData.user);
+    setLoading(false);
+    return authData;
+  }, []);
+
   const logout = useCallback(async () => {
     sessionEpochRef.current += 1;
     try {
@@ -87,13 +96,15 @@ export function AuthProvider({ children }) {
       isAuthenticated: Boolean(user),
       isAdmin: user?.role === 'ADMIN',
       isCustomer: user?.role === 'CUSTOMER',
+      isSeller: user?.role === 'SELLER',
       login,
       register,
+      registerSeller,
       logout,
       invalidateLocalSession,
       refreshUser,
     }),
-    [user, loading, login, register, logout, invalidateLocalSession, refreshUser]
+    [user, loading, login, register, registerSeller, logout, invalidateLocalSession, refreshUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -1,11 +1,12 @@
 import { createElement } from 'react';
 import { NavLink } from 'react-router-dom';
-import { ClipboardList, LayoutDashboard, Package } from 'lucide-react';
+import { ClipboardList, LayoutDashboard, Package, Store } from 'lucide-react';
 
 const ADMIN_LINKS = [
   { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/admin/orders', label: 'Orders', icon: ClipboardList },
   { to: '/admin/products', label: 'Products', icon: Package },
+  { to: '/admin/sellers', label: 'Sellers', icon: Store },
 ];
 
 export function AdminNav() {

@@ -512,6 +512,21 @@ class ProductControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "SELLER")
+    void sellerCannotAccessAdminProductOrImageManagementInPhase1() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("files", "1.jpg", "image/jpeg", new byte[]{1, 2, 3});
+        mockMvc.perform(post("/api/products")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(multipart("/api/products/2/images").file(file).with(csrf()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/products/2/permanent").with(csrf()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     @WithMockUser(roles = "CUSTOMER")
     void customerCannotAccessAdminImageManagementEndpoints() throws Exception {
         MockMultipartFile file = new MockMultipartFile("files", "1.jpg", "image/jpeg", new byte[]{1, 2, 3});

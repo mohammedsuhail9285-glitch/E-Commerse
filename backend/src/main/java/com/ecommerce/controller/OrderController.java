@@ -57,7 +57,7 @@ public class OrderController {
         );
     }
 
-    @PreAuthorize("hasAnyRole('CUSTOMER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'ADMIN', 'SELLER')")
     @GetMapping("/my-orders")
     public ResponseEntity<List<OrderSummaryResponse>> getMyOrders(
             @AuthenticationPrincipal ShopSphereUserDetails principal
@@ -68,7 +68,7 @@ public class OrderController {
         return ResponseEntity.ok(orderService.getCustomerOrders(principal.getUserId()));
     }
 
-    @PreAuthorize("hasAnyRole('CUSTOMER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'ADMIN', 'SELLER')")
     @GetMapping("/my-orders/{orderNumber}")
     public ResponseEntity<OrderResponse> getMyOrderDetails(
             @PathVariable String orderNumber,

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { LogOut, Menu, Search, Shield, ShoppingBag, ShoppingCart, User, X } from 'lucide-react';
+import { LogOut, Menu, Search, Shield, ShoppingBag, ShoppingCart, Store, User, X } from 'lucide-react';
 import { useCart } from '../../hooks/useCart';
 import { useAuth } from '../../hooks/useAuth';
 
@@ -10,7 +10,14 @@ export function Navbar() {
   const [loggingOut, setLoggingOut] = useState(false);
   const navigate = useNavigate();
   const { totalItems } = useCart();
-  const { user, loading: authLoading, isAuthenticated, isAdmin, logout } = useAuth();
+  const {
+    user,
+    loading: authLoading,
+    isAuthenticated,
+    isAdmin,
+    isSeller = false,
+    logout,
+  } = useAuth();
 
   const handleHeaderSearch = (event) => {
     event.preventDefault();
@@ -71,7 +78,20 @@ export function Navbar() {
                 <NavLink to="/admin/products" className={navLinkClasses}>
                   Products Admin
                 </NavLink>
+                <NavLink to="/admin/sellers" className={navLinkClasses}>
+                  Sellers
+                </NavLink>
               </>
+            )}
+            {isSeller && (
+              <NavLink to="/seller/dashboard" className={navLinkClasses}>
+                Seller Portal
+              </NavLink>
+            )}
+            {!isAdmin && !isSeller && (
+              <NavLink to="/sell/register" className={navLinkClasses}>
+                Sell
+              </NavLink>
             )}
           </nav>
         </div>
@@ -108,7 +128,13 @@ export function Navbar() {
                     }`
                   }
                 >
-                  {isAdmin ? <Shield className="h-4 w-4 text-indigo-600" /> : <User className="h-4 w-4" />}
+                  {isAdmin ? (
+                    <Shield className="h-4 w-4 text-indigo-600" />
+                  ) : isSeller ? (
+                    <Store className="h-4 w-4 text-brand-600" />
+                  ) : (
+                    <User className="h-4 w-4" />
+                  )}
                   <span className="max-w-[120px] truncate">{user.fullName}</span>
                 </NavLink>
                 <button
@@ -232,7 +258,32 @@ export function Navbar() {
                 >
                   Manage Products
                 </NavLink>
+                <NavLink
+                  to="/admin/sellers"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={navLinkClasses}
+                >
+                  Manage Sellers
+                </NavLink>
               </>
+            )}
+            {isSeller && (
+              <NavLink
+                to="/seller/dashboard"
+                onClick={() => setMobileMenuOpen(false)}
+                className={navLinkClasses}
+              >
+                Seller Portal
+              </NavLink>
+            )}
+            {!isAdmin && !isSeller && (
+              <NavLink
+                to="/sell/register"
+                onClick={() => setMobileMenuOpen(false)}
+                className={navLinkClasses}
+              >
+                Sell on ShopSphere
+              </NavLink>
             )}
             <div className="my-1 border-t border-slate-100 pt-1">
               {isAuthenticated ? (

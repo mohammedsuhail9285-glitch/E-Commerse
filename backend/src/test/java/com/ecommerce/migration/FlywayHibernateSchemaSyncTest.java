@@ -19,8 +19,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
 /**
- * Verifies that after Flyway executes V1+V2, starting Hibernate with {@code ddl-auto=update}
- * creates zero redundant unique constraints or duplicate indexes on {@code sellers} and {@code products}.
+ * Verifies that after Flyway executes V1+V2+V3, starting Hibernate with {@code ddl-auto=update}
+ * creates zero redundant unique constraints or duplicate indexes on {@code sellers}, {@code seller_kyc_documents},
+ * and {@code products}.
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:shopsphere_drift_check;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
@@ -47,7 +48,10 @@ class FlywayHibernateSchemaSyncTest {
 
     @Test
     void hibernateUpdateCreatesNoRedundantConstraintsOrIndexesAfterFlyway() throws Exception {
-        assertThat(snapshotHolder.sellersConstraintsBefore).contains("uk_sellers_slug", "uk_sellers_user_id", "fk_sellers_user");
+        assertThat(snapshotHolder.sellersConstraintsBefore)
+                .contains("uk_sellers_slug", "uk_sellers_user_id", "fk_sellers_user", "fk_sellers_reviewed_by_admin");
+        assertThat(snapshotHolder.kycConstraintsBefore)
+                .contains("uk_seller_kyc_seller_doc_type", "fk_seller_kyc_seller", "fk_seller_kyc_verified_by");
         assertThat(snapshotHolder.productsConstraintsBefore).contains("fk_products_seller");
 
         try (Connection conn = dataSource.getConnection()) {
@@ -59,6 +63,16 @@ class FlywayHibernateSchemaSyncTest {
             List<String> sellersIndexesAfter = querySingleColumn(conn, """
                     SELECT index_name FROM information_schema.indexes
                     WHERE LOWER(table_name) = 'sellers'
+                    ORDER BY index_name
+                    """);
+            List<String> kycConstraintsAfter = querySingleColumn(conn, """
+                    SELECT constraint_name FROM information_schema.table_constraints
+                    WHERE LOWER(table_name) = 'seller_kyc_documents'
+                    ORDER BY constraint_name
+                    """);
+            List<String> kycIndexesAfter = querySingleColumn(conn, """
+                    SELECT index_name FROM information_schema.indexes
+                    WHERE LOWER(table_name) = 'seller_kyc_documents'
                     ORDER BY index_name
                     """);
             List<String> productsConstraintsAfter = querySingleColumn(conn, """
@@ -74,6 +88,8 @@ class FlywayHibernateSchemaSyncTest {
 
             assertThat(sellersConstraintsAfter).containsExactlyElementsOf(snapshotHolder.sellersConstraintsBefore);
             assertThat(sellersIndexesAfter).containsExactlyElementsOf(snapshotHolder.sellersIndexesBefore);
+            assertThat(kycConstraintsAfter).containsExactlyElementsOf(snapshotHolder.kycConstraintsBefore);
+            assertThat(kycIndexesAfter).containsExactlyElementsOf(snapshotHolder.kycIndexesBefore);
             assertThat(productsConstraintsAfter).containsExactlyElementsOf(snapshotHolder.productsConstraintsBefore);
             assertThat(productsIndexesAfter).containsExactlyElementsOf(snapshotHolder.productsIndexesBefore);
         }
@@ -105,6 +121,16 @@ class FlywayHibernateSchemaSyncTest {
                             WHERE LOWER(table_name) = 'sellers'
                             ORDER BY index_name
                             """));
+                    holder.kycConstraintsBefore.addAll(querySingleColumn(conn, """
+                            SELECT constraint_name FROM information_schema.table_constraints
+                            WHERE LOWER(table_name) = 'seller_kyc_documents'
+                            ORDER BY constraint_name
+                            """));
+                    holder.kycIndexesBefore.addAll(querySingleColumn(conn, """
+                            SELECT index_name FROM information_schema.indexes
+                            WHERE LOWER(table_name) = 'seller_kyc_documents'
+                            ORDER BY index_name
+                            """));
                     holder.productsConstraintsBefore.addAll(querySingleColumn(conn, """
                             SELECT constraint_name FROM information_schema.table_constraints
                             WHERE LOWER(table_name) = 'products'
@@ -125,6 +151,8 @@ class FlywayHibernateSchemaSyncTest {
     static class SchemaSnapshotHolder {
         final List<String> sellersConstraintsBefore = new CopyOnWriteArrayList<>();
         final List<String> sellersIndexesBefore = new CopyOnWriteArrayList<>();
+        final List<String> kycConstraintsBefore = new CopyOnWriteArrayList<>();
+        final List<String> kycIndexesBefore = new CopyOnWriteArrayList<>();
         final List<String> productsConstraintsBefore = new CopyOnWriteArrayList<>();
         final List<String> productsIndexesBefore = new CopyOnWriteArrayList<>();
     }

@@ -6,6 +6,16 @@ import { fetchCsrfToken } from '../services/api';
 import { extractApiError, validateLoginForm } from '../services/authService';
 import AlertBanner from '../components/common/AlertBanner';
 
+function resolvePostAuthRoute(role) {
+  if (role === 'ADMIN') {
+    return '/admin/products';
+  }
+  if (role === 'SELLER') {
+    return '/seller/dashboard';
+  }
+  return '/account';
+}
+
 export function Login() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -28,7 +38,7 @@ export function Login() {
   }, []);
 
   if (isAuthenticated && user) {
-    const target = redirectFrom || (user.role === 'ADMIN' ? '/admin/products' : '/account');
+    const target = redirectFrom || resolvePostAuthRoute(user.role);
     return <Navigate to={target} replace />;
   }
 
@@ -66,7 +76,7 @@ export function Login() {
     try {
       const authenticatedUser = await login(values);
       const destination =
-        redirectFrom || (authenticatedUser.role === 'ADMIN' ? '/admin/products' : '/account');
+        redirectFrom || resolvePostAuthRoute(authenticatedUser.role);
       navigate(destination, { replace: true });
     } catch (err) {
       const parsed = extractApiError(err, 'Invalid email or password.');
@@ -191,15 +201,26 @@ export function Login() {
           )}
         </button>
 
-        <div className="border-t border-slate-100 pt-4 text-center text-sm text-slate-600">
-          New to ShopSphere?{' '}
-          <Link
-            to="/register"
-            state={redirectFrom ? { from: redirectFrom } : undefined}
-            className="font-semibold text-brand-600 transition hover:text-brand-700"
-          >
-            Create an account
-          </Link>
+        <div className="space-y-1.5 border-t border-slate-100 pt-4 text-center text-sm text-slate-600">
+          <p>
+            New to ShopSphere?{' '}
+            <Link
+              to="/register"
+              state={redirectFrom ? { from: redirectFrom } : undefined}
+              className="font-semibold text-brand-600 transition hover:text-brand-700"
+            >
+              Create an account
+            </Link>
+          </p>
+          <p className="text-xs text-slate-500">
+            Want to sell on ShopSphere?{' '}
+            <Link
+              to="/sell/register"
+              className="font-semibold text-brand-600 transition hover:text-brand-700"
+            >
+              Register a Seller Store
+            </Link>
+          </p>
         </div>
       </form>
 

@@ -133,7 +133,7 @@ public class GlobalExceptionHandler {
     ) {
         return buildError(
                 HttpStatus.CONTENT_TOO_LARGE,
-                "Uploaded image exceeds the maximum allowed file size.",
+                "Uploaded file exceeds the maximum allowed file size.",
                 request,
                 null
         );

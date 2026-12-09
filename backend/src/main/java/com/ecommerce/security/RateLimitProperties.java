@@ -18,6 +18,7 @@ public class RateLimitProperties {
     private final int orderLookupMaxRequests;
     private final int checkoutPaymentMaxRequests;
     private final int passwordChangeMaxRequests;
+    private final int kycUploadMaxRequests;
 
     public RateLimitProperties(
             boolean enabled,
@@ -36,7 +37,31 @@ public class RateLimitProperties {
                 registerMaxRequests,
                 orderLookupMaxRequests,
                 checkoutPaymentMaxRequests,
-                5
+                5,
+                10
+        );
+    }
+
+    public RateLimitProperties(
+            boolean enabled,
+            int windowSeconds,
+            int maxBuckets,
+            int loginMaxRequests,
+            int registerMaxRequests,
+            int orderLookupMaxRequests,
+            int checkoutPaymentMaxRequests,
+            int passwordChangeMaxRequests
+    ) {
+        this(
+                enabled,
+                windowSeconds,
+                maxBuckets,
+                loginMaxRequests,
+                registerMaxRequests,
+                orderLookupMaxRequests,
+                checkoutPaymentMaxRequests,
+                passwordChangeMaxRequests,
+                10
         );
     }
 
@@ -49,7 +74,8 @@ public class RateLimitProperties {
             @Value("${app.security.rate-limit.register-max-requests:5}") int registerMaxRequests,
             @Value("${app.security.rate-limit.order-lookup-max-requests:15}") int orderLookupMaxRequests,
             @Value("${app.security.rate-limit.checkout-payment-max-requests:15}") int checkoutPaymentMaxRequests,
-            @Value("${app.security.rate-limit.password-change-max-requests:5}") int passwordChangeMaxRequests
+            @Value("${app.security.rate-limit.password-change-max-requests:5}") int passwordChangeMaxRequests,
+            @Value("${app.security.rate-limit.kyc-upload-max-requests:10}") int kycUploadMaxRequests
     ) {
         this.enabled = enabled;
         this.windowSeconds = Math.max(1, windowSeconds);
@@ -59,10 +85,11 @@ public class RateLimitProperties {
         this.orderLookupMaxRequests = Math.max(1, orderLookupMaxRequests);
         this.checkoutPaymentMaxRequests = Math.max(1, checkoutPaymentMaxRequests);
         this.passwordChangeMaxRequests = Math.max(1, passwordChangeMaxRequests);
+        this.kycUploadMaxRequests = Math.max(1, kycUploadMaxRequests);
     }
 
     public static RateLimitProperties defaults() {
-        return new RateLimitProperties(true, 60, 10000, 10, 5, 15, 15, 5);
+        return new RateLimitProperties(true, 60, 10000, 10, 5, 15, 15, 5, 10);
     }
 
     public boolean isEnabled() {
@@ -95,5 +122,9 @@ public class RateLimitProperties {
 
     public int getPasswordChangeMaxRequests() {
         return passwordChangeMaxRequests;
+    }
+
+    public int getKycUploadMaxRequests() {
+        return kycUploadMaxRequests;
     }
 }

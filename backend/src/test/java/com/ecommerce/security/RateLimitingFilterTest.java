@@ -6,7 +6,9 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -16,20 +18,32 @@ import com.ecommerce.config.SecurityConfig;
 import com.ecommerce.controller.AuthController;
 import com.ecommerce.controller.OrderController;
 import com.ecommerce.controller.PaymentController;
+import com.ecommerce.controller.SellerController;
 import com.ecommerce.dto.AuthResponse;
 import com.ecommerce.dto.OrderItemResponse;
 import com.ecommerce.dto.OrderResponse;
+import com.ecommerce.dto.SellerAuthResponse;
+import com.ecommerce.dto.SellerKycDocumentResponse;
+import com.ecommerce.dto.SellerProfileResponse;
 import com.ecommerce.dto.ShippingAddressResponse;
 import com.ecommerce.dto.UserResponse;
+import com.ecommerce.entity.BusinessType;
+import com.ecommerce.entity.KycDocumentType;
+import com.ecommerce.entity.KycVerificationStatus;
 import com.ecommerce.entity.OrderStatus;
 import com.ecommerce.entity.PaymentMethod;
 import com.ecommerce.entity.PaymentStatus;
 import com.ecommerce.entity.Role;
+import com.ecommerce.entity.User;
+import com.ecommerce.entity.SellerApprovalStatus;
 import com.ecommerce.service.AuthService;
 import com.ecommerce.service.AuthService.AuthResult;
 import com.ecommerce.service.OrderService;
 import com.ecommerce.service.OrderService.OrderPlacementResult;
 import com.ecommerce.service.PaymentService;
+import com.ecommerce.service.SellerAccountService;
+import com.ecommerce.service.SellerAccountService.SellerAuthResult;
+import com.ecommerce.service.SellerKycService;
 import jakarta.servlet.FilterChain;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -49,13 +63,14 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.json.JsonMapper;
 
-@WebMvcTest({AuthController.class, OrderController.class, PaymentController.class})
+@WebMvcTest({AuthController.class, OrderController.class, PaymentController.class, SellerController.class})
 @Import({
         SecurityConfig.class,
         JwtAuthenticationFilter.class,
@@ -74,7 +89,8 @@ import tools.jackson.databind.json.JsonMapper;
         "app.security.rate-limit.register-max-requests=2",
         "app.security.rate-limit.order-lookup-max-requests=2",
         "app.security.rate-limit.checkout-payment-max-requests=2",
-        "app.security.rate-limit.password-change-max-requests=2"
+        "app.security.rate-limit.password-change-max-requests=2",
+        "app.security.rate-limit.kyc-upload-max-requests=2"
 })
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class RateLimitingFilterTest {
@@ -90,6 +106,12 @@ class RateLimitingFilterTest {
 
     @MockitoBean
     private PaymentService paymentService;
+
+    @MockitoBean
+    private SellerAccountService sellerAccountService;
+
+    @MockitoBean
+    private SellerKycService sellerKycService;
 
     @MockitoBean
     private ShopSphereUserDetailsService userDetailsService;
@@ -257,6 +279,80 @@ class RateLimitingFilterTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
                 .andExpect(jsonPath("$.message").value("Too many password change attempts. Please wait a moment and try again."));
+
+        UserResponse sellerUser = new UserResponse(9L, "Meera", "meera@shop.in", "+91 9842211000", Role.SELLER, true, Instant.now());
+        SellerProfileResponse sellerProfile = new SellerProfileResponse(
+                10L, "Kovai Naturals", "kovai-naturals", "Meera", "Kovai Naturals",
+                BusinessType.PROPRIETORSHIP, null, "meera@shop.in", "meera@shop.in", "+91 9842211000",
+                "10 Main St", null, "Pollachi", "Tamil Nadu", "642001", "Pollachi",
+                "AB*****34F", null, SellerApprovalStatus.PENDING_APPROVAL, false, false, false, true,
+                BigDecimal.ZERO, null, null, null, null, null, Instant.now(), Instant.now(),
+                false, List.of(KycDocumentType.PAN_CARD), List.of()
+        );
+        when(sellerAccountService.registerSeller(any())).thenReturn(new SellerAuthResult(
+                new SellerAuthResponse(sellerUser, sellerProfile, true, "Created", 3600), "tok-seller"
+        ));
+        String sellerRegPayload = """
+                {
+                  "ownerName": "Meera",
+                  "email": "meera@shop.in",
+                  "phone": "+91 9842211000",
+                  "password": "StrongSeller!2026",
+                  "shopName": "Kovai Naturals",
+                  "businessName": "Kovai Naturals",
+                  "businessType": "PROPRIETORSHIP",
+                  "addressLine1": "10 Main St",
+                  "city": "Pollachi",
+                  "state": "Tamil Nadu",
+                  "postalCode": "642001",
+                  "serviceCities": "Pollachi",
+                  "panNumber": "ABCDE1234F"
+                }
+                """;
+        for (int i = 0; i < 2; i++) {
+            mockMvc.perform(post("/api/seller/register")
+                            .with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(sellerRegPayload))
+                    .andExpect(status().isCreated());
+        }
+        mockMvc.perform(post("/api/seller/register")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(sellerRegPayload))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
+                .andExpect(jsonPath("$.message").value("Too many seller registration attempts. Please wait a moment and try again."));
+
+        User sellerAccount = new User();
+        sellerAccount.setId(9L);
+        sellerAccount.setFullName("Meera");
+        sellerAccount.setEmail("meera@shop.in");
+        sellerAccount.setPasswordHash("hashed");
+        sellerAccount.setRole(Role.SELLER);
+        sellerAccount.setActive(true);
+        ShopSphereUserDetails sellerPrincipal = new ShopSphereUserDetails(sellerAccount);
+        when(sellerKycService.uploadSellerDocument(any(), any(), any(), any())).thenReturn(new SellerKycDocumentResponse(
+                10L, KycDocumentType.PAN_CARD, "XXXXXX234F", "application/pdf", "pan.pdf", 128L,
+                KycVerificationStatus.PENDING, null, null, Instant.now(), Instant.now()
+        ));
+        MockMultipartFile kycFile = new MockMultipartFile("file", "pan.pdf", "application/pdf", "%PDF-1.7\n".getBytes());
+        for (int i = 0; i < 2; i++) {
+            mockMvc.perform(multipart("/api/seller/kyc")
+                            .file(kycFile)
+                            .param("documentType", "PAN_CARD")
+                            .with(user(sellerPrincipal))
+                            .with(csrf()))
+                    .andExpect(status().isCreated());
+        }
+        mockMvc.perform(multipart("/api/seller/kyc")
+                        .file(kycFile)
+                        .param("documentType", "PAN_CARD")
+                        .with(user(sellerPrincipal))
+                        .with(csrf()))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
+                .andExpect(jsonPath("$.message").value("Too many KYC upload attempts. Please wait a moment and try again."));
     }
 
     @Test

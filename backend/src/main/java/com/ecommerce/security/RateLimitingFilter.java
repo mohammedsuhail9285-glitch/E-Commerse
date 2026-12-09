@@ -118,6 +118,20 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                         "Too many registration attempts. Please wait a moment and try again."
                 );
             }
+            if ("/api/seller/register".equals(path)) {
+                return new RateRule(
+                        "seller-register",
+                        properties.getRegisterMaxRequests(),
+                        "Too many seller registration attempts. Please wait a moment and try again."
+                );
+            }
+            if ("/api/seller/kyc".equals(path)) {
+                return new RateRule(
+                        "seller-kyc-upload",
+                        properties.getKycUploadMaxRequests(),
+                        "Too many KYC upload attempts. Please wait a moment and try again."
+                );
+            }
             if ("/api/orders/lookup".equals(path)) {
                 return new RateRule(
                         "order-lookup",

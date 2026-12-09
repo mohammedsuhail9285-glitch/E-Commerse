@@ -194,3 +194,120 @@ export async function updateAdminOrderStatus(orderNumber, status) {
   });
   return response.data;
 }
+
+export const SELLER_APPROVAL_FILTER_OPTIONS = [
+  'PENDING_APPROVAL',
+  'APPROVED',
+  'REJECTED',
+  'SUSPENDED',
+];
+
+/**
+ * Fetches paginated marketplace sellers with search, approval status, and active filtering.
+ */
+export async function fetchAdminSellers({
+  search = '',
+  status = 'ALL',
+  active = 'ALL',
+  sortDir = 'desc',
+  page = 0,
+  size = 10,
+} = {}) {
+  const params = {
+    sortDir,
+    page,
+    size,
+  };
+  const trimmedSearch = search.trim();
+  if (trimmedSearch) {
+    params.search = trimmedSearch;
+  }
+  if (status && status !== 'ALL') {
+    params.status = status;
+  }
+  if (active === 'ACTIVE') {
+    params.active = true;
+  } else if (active === 'INACTIVE') {
+    params.active = false;
+  }
+
+  const response = await api.get('/admin/sellers', { params });
+  return response.data;
+}
+
+export async function fetchAdminSellerDetails(sellerId) {
+  const response = await api.get(`/admin/sellers/${sellerId}`);
+  return response.data;
+}
+
+export async function approveAdminSeller(sellerId, commissionRate = null) {
+  const payload =
+    commissionRate !== null && commissionRate !== '' && commissionRate !== undefined
+      ? { commissionRate: Number(commissionRate) }
+      : {};
+  const response = await api.patch(`/admin/sellers/${sellerId}/approve`, payload);
+  return response.data;
+}
+
+export async function rejectAdminSeller(sellerId, reason) {
+  const response = await api.patch(`/admin/sellers/${sellerId}/reject`, {
+    reason: reason.trim(),
+  });
+  return response.data;
+}
+
+export async function suspendAdminSeller(sellerId, reason) {
+  const response = await api.patch(`/admin/sellers/${sellerId}/suspend`, {
+    reason: reason.trim(),
+  });
+  return response.data;
+}
+
+export async function activateAdminSeller(sellerId) {
+  const response = await api.patch(`/admin/sellers/${sellerId}/activate`);
+  return response.data;
+}
+
+export async function deactivateAdminSeller(sellerId) {
+  const response = await api.patch(`/admin/sellers/${sellerId}/deactivate`);
+  return response.data;
+}
+
+export const COMMISSION_RATE_PATTERN = /^\d+(\.\d{1,2})?$/;
+
+export function validateCommissionRateInput(rawValue) {
+  const trimmed = String(rawValue ?? '').trim();
+  if (!trimmed) {
+    return 'Please enter a commission rate between 0.00% and 50.00%.';
+  }
+  if (!COMMISSION_RATE_PATTERN.test(trimmed)) {
+    return 'Commission rate must be a non-negative number with at most 2 decimal places.';
+  }
+  const numeric = Number(trimmed);
+  if (!Number.isFinite(numeric) || numeric < 0 || numeric > 50) {
+    return 'Commission rate must be between 0.00% and 50.00%.';
+  }
+  return '';
+}
+
+export async function updateAdminSellerCommission(sellerId, commissionRate) {
+  const response = await api.patch(`/admin/sellers/${sellerId}/commission`, {
+    commissionRate: Number(commissionRate),
+  });
+  return response.data;
+}
+
+export async function verifyAdminSellerKyc(sellerId, docId, { status, reviewNotes = '' }) {
+  const response = await api.patch(`/admin/sellers/${sellerId}/kyc/${docId}`, {
+    status,
+    reviewNotes: reviewNotes.trim() || null,
+  });
+  return response.data;
+}
+
+export async function fetchAdminSellerKycBlob(sellerId, docId) {
+  const response = await api.get(`/admin/sellers/${sellerId}/kyc/${docId}/view`, {
+    responseType: 'blob',
+  });
+  return response.data;
+}

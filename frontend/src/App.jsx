@@ -15,6 +15,12 @@ const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const AdminOrders = lazy(() => import('./pages/AdminOrders'));
 const AdminOrderDetails = lazy(() => import('./pages/AdminOrderDetails'));
 const AdminProducts = lazy(() => import('./pages/AdminProducts'));
+const AdminSellers = lazy(() => import('./pages/AdminSellers'));
+const AdminSellerDetails = lazy(() => import('./pages/AdminSellerDetails'));
+const SellerRegister = lazy(() => import('./pages/SellerRegister'));
+const SellerDashboard = lazy(() => import('./pages/SellerDashboard'));
+const SellerProfile = lazy(() => import('./pages/SellerProfile'));
+const SellerKyc = lazy(() => import('./pages/SellerKyc'));
 const SystemStatus = lazy(() => import('./pages/SystemStatus'));
 const Login = lazy(() => import('./pages/Login'));
 const Register = lazy(() => import('./pages/Register'));
@@ -83,6 +89,55 @@ function App() {
                   element={
                     <ProtectedRoute allowedRoles={['ADMIN']}>
                       <AdminProducts />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/sellers"
+                  element={
+                    <ProtectedRoute allowedRoles={['ADMIN']}>
+                      <AdminSellers />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/sellers/:id"
+                  element={
+                    <ProtectedRoute allowedRoles={['ADMIN']}>
+                      <AdminSellerDetails />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route path="/sell/register" element={<SellerRegister />} />
+                <Route
+                  path="/seller"
+                  element={
+                    <ProtectedRoute allowedRoles={['SELLER']}>
+                      <Navigate to="/seller/dashboard" replace />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/seller/dashboard"
+                  element={
+                    <ProtectedRoute allowedRoles={['SELLER']}>
+                      <SellerDashboard />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/seller/profile"
+                  element={
+                    <ProtectedRoute allowedRoles={['SELLER']}>
+                      <SellerProfile />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/seller/kyc"
+                  element={
+                    <ProtectedRoute allowedRoles={['SELLER']}>
+                      <SellerKyc />
                     </ProtectedRoute>
                   }
                 />

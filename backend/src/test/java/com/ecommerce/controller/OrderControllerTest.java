@@ -323,6 +323,41 @@ class OrderControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void sellerCanViewOwnPersonalOrdersAndIsBlockedFromOthersAndAdminOrderList() throws Exception {
+        ShopSphereUserDetails seller = principalFor(21L, "seller-buyer@example.com", Role.SELLER);
+        when(orderService.getCustomerOrders(21L)).thenReturn(List.of(
+                new OrderSummaryResponse(
+                        11L,
+                        "SHOP-2026-000011",
+                        OrderStatus.PLACED,
+                        PaymentMethod.COD,
+                        PaymentStatus.UNPAID,
+                        1,
+                        new BigDecimal("1999.00"),
+                        Instant.parse("2026-12-09T10:00:00Z")
+                )
+        ));
+        when(orderService.getOrderForAuthenticatedUser("SHOP-2026-000011", 21L, false))
+                .thenReturn(sampleOrderResponse());
+        when(orderService.getOrderForAuthenticatedUser("SHOP-2026-000999", 21L, false))
+                .thenThrow(new ForbiddenOperationException("You do not have permission to view this order."));
+
+        mockMvc.perform(get("/api/orders/my-orders").with(user(seller)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].orderNumber").value("SHOP-2026-000011"));
+
+        mockMvc.perform(get("/api/orders/my-orders/SHOP-2026-000011").with(user(seller)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderNumber").value("SHOP-2026-000001"));
+
+        mockMvc.perform(get("/api/orders/my-orders/SHOP-2026-000999").with(user(seller)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/orders").with(user(seller)))
+                .andExpect(status().isForbidden());
+    }
+
     private static ShopSphereUserDetails principalFor(Long id, String email, Role role) {
         User account = new User();
         account.setId(id);
