@@ -34,6 +34,7 @@ import org.hibernate.annotations.UpdateTimestamp;
                 @Index(name = "idx_products_sku", columnList = "sku", unique = true),
                 @Index(name = "idx_products_category", columnList = "category"),
                 @Index(name = "idx_products_active", columnList = "active"),
+                @Index(name = "idx_products_active_created", columnList = "active, created_at"),
                 @Index(name = "idx_products_name", columnList = "name"),
                 @Index(name = "idx_products_price", columnList = "price")
         }

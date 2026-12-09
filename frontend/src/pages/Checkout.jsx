@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useCart } from '../hooks/useCart';
+import { fetchCsrfToken } from '../services/api';
 import { formatINR } from '../utils/formatCurrency';
 import {
   buildCreateOrderPayload,
@@ -122,6 +123,10 @@ export function Checkout() {
     paymentPhase === 'CANCELLING';
 
   useEffect(() => {
+    fetchCsrfToken().catch(() => null);
+  }, []);
+
+  useEffect(() => {
     if (!pendingPayment) {
       refreshCart();
     }
@@ -131,7 +136,7 @@ export function Checkout() {
     return <Loading label="Confirming your order..." />;
   }
 
-  if (loading && !pendingPayment && items.length > 0 && items.every((item) => item.status === 'LOADING')) {
+  if (!pendingPayment && items.length > 0 && items.every((item) => item.status === 'LOADING')) {
     return <Loading label="Verifying cart availability and current prices..." />;
   }
 

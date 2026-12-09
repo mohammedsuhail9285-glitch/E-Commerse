@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AuthContext } from './authContextInstance';
-import { clearCsrfToken, fetchCsrfToken, setUnauthorizedHandler } from '../services/api';
+import { clearCsrfToken, setUnauthorizedHandler } from '../services/api';
 import {
   fetchCurrentUser,
   loginUser,
@@ -11,58 +11,73 @@ import {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const sessionEpochRef = useRef(0);
 
   const refreshUser = useCallback(async () => {
+    const requestEpoch = sessionEpochRef.current;
     try {
       const profile = await fetchCurrentUser();
-      setUser(profile);
+      if (sessionEpochRef.current === requestEpoch) {
+        setUser(profile);
+      }
       return profile;
     } catch {
-      setUser(null);
+      if (sessionEpochRef.current === requestEpoch) {
+        setUser(null);
+      }
       return null;
     } finally {
-      setLoading(false);
+      if (sessionEpochRef.current === requestEpoch) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     refreshUser();
-    fetchCsrfToken().catch(() => null);
   }, [refreshUser]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      sessionEpochRef.current += 1;
       setUser(null);
+      setLoading(false);
     });
     return () => setUnauthorizedHandler(null);
   }, []);
 
   const login = useCallback(async (credentials) => {
     const authData = await loginUser(credentials);
-    await fetchCsrfToken(true).catch(() => null);
+    sessionEpochRef.current += 1;
     setUser(authData.user);
+    setLoading(false);
     return authData.user;
   }, []);
 
   const register = useCallback(async (payload) => {
     const authData = await registerCustomer(payload);
-    await fetchCsrfToken(true).catch(() => null);
+    sessionEpochRef.current += 1;
     setUser(authData.user);
+    setLoading(false);
     return authData.user;
   }, []);
 
   const logout = useCallback(async () => {
+    sessionEpochRef.current += 1;
     try {
       await logoutUser();
     } finally {
       clearCsrfToken();
       setUser(null);
+      setLoading(false);
     }
   }, []);
 
   const invalidateLocalSession = useCallback(() => {
+    sessionEpochRef.current += 1;
     clearCsrfToken();
     setUser(null);
+    setLoading(false);
   }, []);
 
   const value = useMemo(

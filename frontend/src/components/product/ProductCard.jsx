@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ShoppingCart } from 'lucide-react';
 import { formatINR } from '../../utils/formatCurrency';
-import { resolvePrimaryImageUrl } from '../../utils/productImages';
+import { optimizeCloudinaryUrl, resolvePrimaryImageUrl } from '../../utils/productImages';
 import { useCart } from '../../hooks/useCart';
 import ProductImage from './ProductImage';
 
@@ -46,7 +46,7 @@ export function ProductCard({ product }) {
         className="block aspect-[4/3] w-full overflow-hidden bg-slate-100"
       >
         <ProductImage
-          src={resolvePrimaryImageUrl(product)}
+          src={optimizeCloudinaryUrl(resolvePrimaryImageUrl(product), 600)}
           alt={product.name}
           className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
         />

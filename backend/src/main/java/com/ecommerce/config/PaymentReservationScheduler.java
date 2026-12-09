@@ -24,7 +24,7 @@ public class PaymentReservationScheduler {
         this.paymentService = paymentService;
     }
 
-    @Scheduled(fixedDelay = 60000)
+    @Scheduled(fixedDelayString = "${app.payments.expiration-job-interval-ms:60000}")
     public void cleanupExpiredPendingPayments() {
         int released = paymentService.releaseExpiredPendingOrders();
         if (released > 0) {

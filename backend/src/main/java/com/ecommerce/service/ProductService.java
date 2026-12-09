@@ -16,9 +16,13 @@ import com.ecommerce.repository.ProductRepository;
 import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -155,6 +159,39 @@ public class ProductService {
             throw new ResourceNotFoundException("Product not found with id: " + id);
         }
         return ProductMapper.toResponse(product);
+    }
+
+    /**
+     * Retrieves active products for a bounded list of IDs in a single batch query.
+     */
+    public List<ProductResponse> getProductsByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        List<Long> uniqueIds = ids.stream()
+                .filter(id -> id != null && id > 0)
+                .collect(Collectors.collectingAndThen(
+                        Collectors.toCollection(LinkedHashSet::new),
+                        List::copyOf
+                ));
+        if (uniqueIds.isEmpty()) {
+            return List.of();
+        }
+        if (uniqueIds.size() > MAX_PAGE_SIZE) {
+            throw new BadRequestException("Cannot fetch more than " + MAX_PAGE_SIZE + " products in one batch.");
+        }
+
+        Map<Long, ProductResponse> byId = productRepository.findByIdInAndActiveTrue(uniqueIds).stream()
+                .collect(Collectors.toMap(Product::getId, ProductMapper::toResponse, (first, second) -> first));
+
+        List<ProductResponse> ordered = new ArrayList<>(byId.size());
+        for (Long id : uniqueIds) {
+            ProductResponse match = byId.get(id);
+            if (match != null) {
+                ordered.add(match);
+            }
+        }
+        return ordered;
     }
 
     /**

@@ -35,7 +35,10 @@ import org.hibernate.annotations.UpdateTimestamp;
                 @Index(name = "idx_orders_user_id", columnList = "user_id"),
                 @Index(name = "idx_orders_customer_email", columnList = "customer_email"),
                 @Index(name = "idx_orders_idempotency_key", columnList = "idempotency_key", unique = true),
-                @Index(name = "idx_orders_created_at", columnList = "created_at")
+                @Index(name = "idx_orders_created_at", columnList = "created_at"),
+                @Index(name = "idx_orders_status_expires", columnList = "status, payment_expires_at"),
+                @Index(name = "idx_orders_payment_status", columnList = "payment_status"),
+                @Index(name = "idx_orders_payment_method", columnList = "payment_method")
         }
 )
 public class Order {

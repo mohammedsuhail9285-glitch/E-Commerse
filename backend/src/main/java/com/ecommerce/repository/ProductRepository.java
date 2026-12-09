@@ -47,4 +47,6 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     List<String> findAllDistinctCategories();
 
     long countByActiveTrue();
+
+    List<Product> findByIdInAndActiveTrue(Collection<Long> ids);
 }

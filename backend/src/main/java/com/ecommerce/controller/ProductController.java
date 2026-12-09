@@ -12,6 +12,8 @@ import com.ecommerce.service.ProductService;
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -40,6 +42,10 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/products")
 public class ProductController {
 
+    private static final CacheControl PUBLIC_PRODUCT_CACHE =
+            CacheControl.maxAge(30, TimeUnit.SECONDS).staleWhileRevalidate(60, TimeUnit.SECONDS).cachePublic();
+    private static final CacheControl NO_STORE_CACHE = CacheControl.noStore();
+
     private final ProductService productService;
     private final ProductImageService productImageService;
 
@@ -62,14 +68,17 @@ public class ProductController {
             @RequestParam(defaultValue = "12") int size,
             Authentication authentication
     ) {
-        if (includeInactive || Boolean.FALSE.equals(active)) {
+        boolean adminScoped = includeInactive || Boolean.FALSE.equals(active);
+        if (adminScoped) {
             requireAdminForInactive(authentication);
         }
-        return ResponseEntity.ok(
-                productService.getProducts(
-                        search, category, minPrice, maxPrice, active, includeInactive, sortBy, sortDir, page, size
-                )
-        );
+        return ResponseEntity.ok()
+                .cacheControl(adminScoped ? NO_STORE_CACHE : PUBLIC_PRODUCT_CACHE)
+                .body(
+                        productService.getProducts(
+                                search, category, minPrice, maxPrice, active, includeInactive, sortBy, sortDir, page, size
+                        )
+                );
     }
 
     @GetMapping("/categories")
@@ -80,7 +89,16 @@ public class ProductController {
         if (includeInactive) {
             requireAdminForInactive(authentication);
         }
-        return ResponseEntity.ok(productService.getCategories(includeInactive));
+        return ResponseEntity.ok()
+                .cacheControl(includeInactive ? NO_STORE_CACHE : PUBLIC_PRODUCT_CACHE)
+                .body(productService.getCategories(includeInactive));
+    }
+
+    @GetMapping("/batch")
+    public ResponseEntity<List<ProductResponse>> getProductsBatch(@RequestParam(defaultValue = "") List<Long> ids) {
+        return ResponseEntity.ok()
+                .cacheControl(NO_STORE_CACHE)
+                .body(productService.getProductsByIds(ids));
     }
 
     @GetMapping("/{id}")
@@ -92,7 +110,9 @@ public class ProductController {
         if (includeInactive) {
             requireAdminForInactive(authentication);
         }
-        return ResponseEntity.ok(productService.getProductById(id, includeInactive));
+        return ResponseEntity.ok()
+                .cacheControl(includeInactive ? NO_STORE_CACHE : PUBLIC_PRODUCT_CACHE)
+                .body(productService.getProductById(id, includeInactive));
     }
 
     @PreAuthorize("hasRole('ADMIN')")

@@ -37,7 +37,7 @@ export function Cart() {
     refreshCart();
   }, [refreshCart]);
 
-  if (loading && items.length > 0 && items.every((item) => item.status === 'LOADING')) {
+  if ((loading || items.length > 0) && items.length > 0 && items.every((item) => item.status === 'LOADING')) {
     return <Loading label="Verifying cart availability and prices..." />;
   }
 
@@ -61,7 +61,7 @@ export function Cart() {
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={() => refreshCart()}
+              onClick={() => refreshCart(undefined, { force: true })}
               disabled={loading}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
             >
@@ -95,7 +95,7 @@ export function Cart() {
           action={
             <button
               type="button"
-              onClick={() => refreshCart()}
+              onClick={() => refreshCart(undefined, { force: true })}
               className="rounded-md bg-rose-100 px-3 py-1 text-xs font-semibold text-rose-800 transition hover:bg-rose-200"
             >
               Retry

@@ -13,7 +13,7 @@ export function CartProvider({ children }) {
   const [storedItems, setStoredItems] = useState(() => loadStoredCart());
   const [productCache, setProductCache] = useState({});
   const [availabilityMap, setAvailabilityMap] = useState({});
-  const [loading, setLoading] = useState(() => loadStoredCart().length > 0);
+  const [loading, setLoading] = useState(false);
   const [syncError, setSyncError] = useState('');
   const [notification, setNotification] = useState(null);
 
@@ -24,6 +24,8 @@ export function CartProvider({ children }) {
   storedItemsRef.current = storedItems;
 
   const notifyTimerRef = useRef(null);
+  const refreshPromiseRef = useRef(null);
+  const lastRefreshAtRef = useRef(0);
 
   const showNotification = useCallback((variant, message, showViewCart = false) => {
     if (notifyTimerRef.current) {
@@ -56,46 +58,70 @@ export function CartProvider({ children }) {
     saveStoredCart(storedItems);
   }, [storedItems]);
 
-  const refreshCart = useCallback(async (itemsOverride) => {
+  const refreshCart = useCallback(async (itemsOverride, { force = false } = {}) => {
     const targetItems = itemsOverride ?? storedItemsRef.current;
     if (targetItems.length === 0) {
       setSyncError('');
       setAvailabilityMap({});
+      setLoading(false);
+      lastRefreshAtRef.current = Date.now();
+      return;
+    }
+
+    if (!force && refreshPromiseRef.current) {
+      return refreshPromiseRef.current;
+    }
+
+    const hasFreshCache =
+      !force &&
+      !itemsOverride &&
+      lastRefreshAtRef.current > 0 &&
+      Date.now() - lastRefreshAtRef.current < 5000 &&
+      targetItems.every((entry) => Boolean(productCacheRef.current[entry.productId]));
+
+    if (hasFreshCache) {
       setLoading(false);
       return;
     }
 
     setLoading(true);
     setSyncError('');
-    const { items: evaluated, syncError: nextSyncError } = await refreshCartItems(
-      targetItems,
-      productCacheRef.current
-    );
 
-    const nextCache = { ...productCacheRef.current };
-    const nextAvailability = {};
-    for (const item of evaluated) {
-      if (item.product) {
-        nextCache[item.productId] = item.product;
+    let pending;
+    pending = (async () => {
+      const { items: evaluated, syncError: nextSyncError } = await refreshCartItems(
+        targetItems,
+        productCacheRef.current
+      );
+
+      const nextCache = { ...productCacheRef.current };
+      const nextAvailability = {};
+      for (const item of evaluated) {
+        if (item.product) {
+          nextCache[item.productId] = item.product;
+        }
+        nextAvailability[item.productId] = {
+          status: item.status,
+          issue: item.issue,
+        };
       }
-      nextAvailability[item.productId] = {
-        status: item.status,
-        issue: item.issue,
-      };
-    }
 
-    setProductCache(nextCache);
-    setAvailabilityMap(nextAvailability);
-    setSyncError(nextSyncError);
-    setLoading(false);
+      setProductCache(nextCache);
+      setAvailabilityMap(nextAvailability);
+      setSyncError(nextSyncError);
+      if (!nextSyncError) {
+        lastRefreshAtRef.current = Date.now();
+      }
+      setLoading(false);
+    })().finally(() => {
+      if (refreshPromiseRef.current === pending) {
+        refreshPromiseRef.current = null;
+      }
+    });
+
+    refreshPromiseRef.current = pending;
+    return pending;
   }, []);
-
-  // Refresh any restored cart items on initial mount so navbar & cart stay accurate
-  useEffect(() => {
-    if (storedItemsRef.current.length > 0) {
-      refreshCart(storedItemsRef.current);
-    }
-  }, [refreshCart]);
 
   const addToCart = useCallback(
     (product, quantityToAdd = 1) => {
@@ -261,7 +287,7 @@ export function CartProvider({ children }) {
           message: statusMeta.issue,
         });
       }
-      if (!product && loading) {
+      if (!product && (loading || !statusMeta)) {
         return {
           productId: entry.productId,
           quantity: entry.quantity,

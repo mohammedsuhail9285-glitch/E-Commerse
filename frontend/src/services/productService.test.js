@@ -5,7 +5,10 @@ import {
   deactivateProduct,
   deleteProductImage,
   extractApiError,
+  getCategories,
   getProducts,
+  getProductsBatch,
+  invalidateCategoriesCache,
   permanentlyDeleteProduct,
   reorderProductImages,
   replaceProductImage,
@@ -190,5 +193,40 @@ test('product image management APIs call upload, replace, primary, reorder, and 
     api.put = originalPut;
     api.patch = originalPatch;
     api.delete = originalDelete;
+  }
+});
+
+test('getProductsBatch deduplicates IDs and getCategories caches public categories with mutation invalidation', async () => {
+  const originalGet = api.get;
+  const originalPost = api.post;
+  const getCalls = [];
+
+  invalidateCategoriesCache();
+  try {
+    api.get = async (url, config) => {
+      getCalls.push({ url, params: config?.params });
+      if (url === '/products/batch') {
+        return { data: [{ id: 1 }, { id: 3 }] };
+      }
+      return { data: ['Audio', 'Electronics'] };
+    };
+    api.post = async () => ({ data: { id: 99 } });
+
+    const batch = await getProductsBatch([3, 1, 3, -2, 'abc']);
+    assert.equal(batch.length, 2);
+    assert.deepEqual(getCalls[0], { url: '/products/batch', params: { ids: '3,1' } });
+
+    const firstCategories = await getCategories(false);
+    const secondCategories = await getCategories(false);
+    assert.deepEqual(firstCategories, ['Audio', 'Electronics']);
+    assert.deepEqual(secondCategories, ['Audio', 'Electronics']);
+    assert.equal(getCalls.filter((c) => c.url === '/products/categories').length, 1);
+
+    await getCategories(true);
+    assert.equal(getCalls.filter((c) => c.url === '/products/categories').length, 2);
+  } finally {
+    invalidateCategoriesCache();
+    api.get = originalGet;
+    api.post = originalPost;
   }
 });

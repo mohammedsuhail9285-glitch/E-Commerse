@@ -25,6 +25,7 @@ import com.ecommerce.exception.DuplicateResourceException;
 import com.ecommerce.exception.ImageStorageException;
 import com.ecommerce.exception.ResourceInUseException;
 import com.ecommerce.exception.ResourceNotFoundException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -151,8 +152,29 @@ class ProductControllerTest {
 
         mockMvc.perform(get("/api/products/categories"))
                 .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string(HttpHeaders.CACHE_CONTROL, org.hamcrest.Matchers.containsString("max-age=30")))
                 .andExpect(jsonPath("$[0]").value("Audio"))
                 .andExpect(jsonPath("$[1]").value("Electronics"));
+    }
+
+    @Test
+    void getProductsBatchReturnsOrderedActiveProductsWithoutStoreCaching() throws Exception {
+        ProductResponse p1 = sampleResponse(2L, "Keyboard", "ELC-02", true);
+        ProductResponse p2 = sampleResponse(1L, "Headphones", "AUD-01", true);
+        when(productService.getProductsByIds(List.of(2L, 1L))).thenReturn(List.of(p1, p2));
+
+        mockMvc.perform(get("/api/products/batch").param("ids", "2,1"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string(HttpHeaders.CACHE_CONTROL, org.hamcrest.Matchers.containsString("no-store")))
+                .andExpect(jsonPath("$[0].id").value(2))
+                .andExpect(jsonPath("$[1].id").value(1));
+
+        when(productService.getProductsByIds(List.of())).thenReturn(List.of());
+        mockMvc.perform(get("/api/products/batch"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
     }
 
     @Test

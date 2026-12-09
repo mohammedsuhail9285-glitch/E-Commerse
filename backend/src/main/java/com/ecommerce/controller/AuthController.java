@@ -4,6 +4,7 @@ import com.ecommerce.dto.AuthResponse;
 import com.ecommerce.dto.LoginRequest;
 import com.ecommerce.dto.RegisterRequest;
 import com.ecommerce.dto.UserResponse;
+import com.ecommerce.mapper.UserMapper;
 import com.ecommerce.security.JwtAuthenticationFilter;
 import com.ecommerce.security.JwtService;
 import com.ecommerce.security.ShopSphereUserDetails;
@@ -15,6 +16,7 @@ import java.util.Map;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -85,6 +87,12 @@ public class AuthController {
     ) {
         if (principal == null) {
             throw new InsufficientAuthenticationException("Authentication is required.");
+        }
+        if (!principal.isEnabled()) {
+            throw new DisabledException("User account is disabled.");
+        }
+        if (principal.getUser() != null) {
+            return ResponseEntity.ok(UserMapper.toResponse(principal.getUser()));
         }
         return ResponseEntity.ok(authService.getCurrentUser(principal.getUsername()));
     }

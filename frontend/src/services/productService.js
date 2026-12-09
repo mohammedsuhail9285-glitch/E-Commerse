@@ -1,5 +1,17 @@
 import api from './api.js';
 
+const CATEGORIES_CACHE_TTL_MS = 60_000;
+let publicCategoriesCache = null;
+let publicCategoriesInFlight = null;
+
+/**
+ * Clears the short-lived public categories cache after admin catalog updates.
+ */
+export function invalidateCategoriesCache() {
+  publicCategoriesCache = null;
+  publicCategoriesInFlight = null;
+}
+
 /**
  * Retrieves paginated products with optional search, category, price bounds, status, and sorting filters.
  */
@@ -54,13 +66,60 @@ export async function getProductById(id, includeInactive = false) {
 }
 
 /**
- * Retrieves distinct product categories.
+ * Retrieves multiple active products by IDs in a single round-trip.
  */
-export async function getCategories(includeInactive = false) {
-  const response = await api.get('/products/categories', {
-    params: includeInactive ? { includeInactive: true } : undefined,
+export async function getProductsBatch(ids = []) {
+  const uniqueIds = Array.from(
+    new Set(
+      (Array.isArray(ids) ? ids : [])
+        .map((id) => Number(id))
+        .filter((id) => Number.isInteger(id) && id > 0)
+    )
+  );
+  if (uniqueIds.length === 0) {
+    return [];
+  }
+  const response = await api.get('/products/batch', {
+    params: { ids: uniqueIds.join(',') },
   });
-  return response.data;
+  return Array.isArray(response.data) ? response.data : [];
+}
+
+/**
+ * Retrieves distinct product categories (with short-lived cache for public reads).
+ */
+export async function getCategories(includeInactive = false, { force = false } = {}) {
+  if (includeInactive) {
+    const response = await api.get('/products/categories', {
+      params: { includeInactive: true },
+    });
+    return response.data;
+  }
+
+  const now = Date.now();
+  if (!force && publicCategoriesCache && now - publicCategoriesCache.fetchedAt < CATEGORIES_CACHE_TTL_MS) {
+    return publicCategoriesCache.data;
+  }
+  if (!force && publicCategoriesInFlight) {
+    return publicCategoriesInFlight;
+  }
+
+  let pendingPromise;
+  pendingPromise = api
+    .get('/products/categories')
+    .then((response) => {
+      const data = Array.isArray(response.data) ? response.data : [];
+      publicCategoriesCache = { data, fetchedAt: Date.now() };
+      return data;
+    })
+    .finally(() => {
+      if (publicCategoriesInFlight === pendingPromise) {
+        publicCategoriesInFlight = null;
+      }
+    });
+
+  publicCategoriesInFlight = pendingPromise;
+  return pendingPromise;
 }
 
 /**
@@ -68,6 +127,7 @@ export async function getCategories(includeInactive = false) {
  */
 export async function createProduct(payload) {
   const response = await api.post('/products', payload);
+  invalidateCategoriesCache();
   return response.data;
 }
 
@@ -76,6 +136,7 @@ export async function createProduct(payload) {
  */
 export async function updateProduct(id, payload) {
   const response = await api.put(`/products/${id}`, payload);
+  invalidateCategoriesCache();
   return response.data;
 }
 
@@ -84,6 +145,7 @@ export async function updateProduct(id, payload) {
  */
 export async function deactivateProduct(id) {
   const response = await api.delete(`/products/${id}`);
+  invalidateCategoriesCache();
   return response.data;
 }
 
@@ -92,6 +154,7 @@ export async function deactivateProduct(id) {
  */
 export async function permanentlyDeleteProduct(id) {
   const response = await api.delete(`/products/${encodeURIComponent(id)}/permanent`);
+  invalidateCategoriesCache();
   return response.data;
 }
 

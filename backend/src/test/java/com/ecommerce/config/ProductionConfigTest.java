@@ -1,8 +1,15 @@
 package com.ecommerce.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import org.mockito.ArgumentMatchers;
+
+import org.springframework.jdbc.core.ResultSetExtractor;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -73,6 +80,17 @@ class ProductionConfigTest {
                     JdbcTemplate template = context.getBean(JdbcTemplate.class);
                     context.getBean(OrderSequenceInitializer.class).run();
                     verify(template).execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version BIGINT NOT NULL DEFAULT 0");
+                });
+
+        JdbcTemplate upToDateTemplate = mock(JdbcTemplate.class);
+        when(upToDateTemplate.query(anyString(), ArgumentMatchers.<ResultSetExtractor<Boolean>>any()))
+                .thenReturn(Boolean.TRUE);
+        contextRunner
+                .withBean(JdbcTemplate.class, () -> upToDateTemplate)
+                .withUserConfiguration(OrderSequenceInitializer.class)
+                .run(context -> {
+                    context.getBean(OrderSequenceInitializer.class).run();
+                    verify(upToDateTemplate, never()).execute(anyString());
                 });
 
         contextRunner

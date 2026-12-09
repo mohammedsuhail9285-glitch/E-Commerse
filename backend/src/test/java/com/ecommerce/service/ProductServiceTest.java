@@ -424,6 +424,23 @@ class ProductServiceTest {
                 .hasMessageContaining("Deactivate");
     }
 
+    @Test
+    void getProductsByIdsDeduplicatesPreservesRequestedOrderAndRejectsOversizedBatch() {
+        Product p1 = buildSampleProduct(10L, "Headphones", "AUD-10", true);
+        Product p2 = buildSampleProduct(20L, "Keyboard", "ELC-20", true);
+        when(productRepository.findByIdInAndActiveTrue(List.of(20L, 10L))).thenReturn(List.of(p1, p2));
+
+        List<ProductResponse> ordered = productService.getProductsByIds(List.of(20L, 10L, 20L, -1L));
+        assertThat(ordered).extracting(ProductResponse::id).containsExactly(20L, 10L);
+
+        assertThat(productService.getProductsByIds(List.of())).isEmpty();
+
+        List<Long> oversized = java.util.stream.LongStream.rangeClosed(1, 51).boxed().toList();
+        assertThatThrownBy(() -> productService.getProductsByIds(oversized))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("50");
+    }
+
     private static Product buildSampleProduct(Long id, String name, String sku, boolean active) {
         Product p = new Product();
         p.setId(id);

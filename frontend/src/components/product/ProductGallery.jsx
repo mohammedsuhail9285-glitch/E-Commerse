@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { resolveProductGallery } from '../../utils/productImages';
+import { optimizeCloudinaryUrl, resolveProductGallery } from '../../utils/productImages';
 import ProductImage from './ProductImage';
 
 /**
@@ -28,9 +28,11 @@ export function ProductGallery({ product }) {
     <div className="space-y-3">
       <div className="aspect-[4/3] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
         <ProductImage
-          src={activeItem?.imageUrl || null}
+          src={optimizeCloudinaryUrl(activeItem?.imageUrl || null, 1200)}
           alt={altText}
           iconSize="h-14 w-14"
+          loading="eager"
+          fetchPriority="high"
           className="h-full w-full object-cover"
         />
       </div>
@@ -62,7 +64,7 @@ export function ProductGallery({ product }) {
                 }`}
               >
                 <ProductImage
-                  src={item.imageUrl}
+                  src={optimizeCloudinaryUrl(item.imageUrl, 200)}
                   alt={item.altText}
                   iconSize="h-5 w-5"
                   className="h-full w-full object-cover"

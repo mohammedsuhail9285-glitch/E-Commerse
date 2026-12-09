@@ -153,3 +153,27 @@ test('refreshCartItems validates against backend responses and handles 404 or ou
   assert.equal(result.items[2].status, 'UNVERIFIED');
   assert.match(result.syncError, /Network Error/);
 });
+
+test('refreshCartItems uses single batch call cleanly and marks missing products unavailable', async () => {
+  const stored = [
+    { productId: 10, quantity: 2 },
+    { productId: 11, quantity: 1 },
+  ];
+  const batchCalls = [];
+  const result = await refreshCartItems(
+    stored,
+    {},
+    null,
+    async (ids) => {
+      batchCalls.push(ids);
+      return [{ id: 10, name: 'Mouse', price: 1500, stockQuantity: 10, active: true }];
+    }
+  );
+
+  assert.equal(batchCalls.length, 1);
+  assert.deepEqual(batchCalls[0], [10, 11]);
+  assert.equal(result.syncError, '');
+  assert.equal(result.items[0].status, 'AVAILABLE');
+  assert.equal(result.items[0].subtotal, 3000);
+  assert.equal(result.items[1].status, 'UNAVAILABLE');
+});

@@ -1,4 +1,4 @@
-import { extractApiError, getProductById } from './productService.js';
+import { extractApiError, getProductById, getProductsBatch } from './productService.js';
 
 export const CART_STORAGE_KEY = 'shopsphere_cart_v1';
 export const CART_SCHEMA_VERSION = 1;
@@ -236,17 +236,57 @@ export function evaluateCartItem(storedItem, product, fetchError = null) {
 }
 
 /**
- * Refreshes every stored cart item against the live backend product API.
+ * Refreshes every stored cart item against the live backend product API, preferring single-call
+ * batch retrieval while preserving per-item fallback and custom test fetchers.
  */
 export async function refreshCartItems(
   storedItems,
   cachedProductsMap = {},
-  fetchProductFn = getProductById
+  fetchProductFn = null,
+  fetchBatchFn = getProductsBatch
 ) {
   if (!storedItems || storedItems.length === 0) {
     return { items: [], syncError: '' };
   }
 
+  if (typeof fetchProductFn === 'function') {
+    return refreshCartItemsIndividually(storedItems, cachedProductsMap, fetchProductFn);
+  }
+
+  const uniqueIds = Array.from(new Set(storedItems.map((entry) => entry.productId)));
+  try {
+    const products = await fetchBatchFn(uniqueIds);
+    const byId = new Map((Array.isArray(products) ? products : []).map((prod) => [prod.id, prod]));
+    const evaluated = storedItems.map((entry) => {
+      const matched = byId.get(entry.productId);
+      if (!matched) {
+        return evaluateCartItem(entry, null, { notFound: true });
+      }
+      return evaluateCartItem(entry, matched, null);
+    });
+    return { items: evaluated, syncError: '' };
+  } catch (err) {
+    const statusCode = err?.response?.status;
+    if (statusCode === 400 || statusCode === 404) {
+      return refreshCartItemsIndividually(storedItems, cachedProductsMap, getProductById);
+    }
+    const parsed = extractApiError(
+      err,
+      'Unable to reach the server to verify product prices and stock.'
+    );
+    return {
+      items: storedItems.map((entry) =>
+        evaluateCartItem(entry, cachedProductsMap[entry.productId] || null, {
+          notFound: false,
+          message: parsed.message,
+        })
+      ),
+      syncError: parsed.message,
+    };
+  }
+}
+
+async function refreshCartItemsIndividually(storedItems, cachedProductsMap, fetchProductFn) {
   const results = await Promise.allSettled(
     storedItems.map((entry) => fetchProductFn(entry.productId, false))
   );

@@ -10,6 +10,7 @@ import { ProductImageManager } from '../components/admin/ProductImageManager.jsx
 import { ProductFormModal } from '../components/admin/ProductFormModal.jsx';
 import {
   MAX_IMAGE_FILE_SIZE_BYTES,
+  optimizeCloudinaryUrl,
   resolvePrimaryImageUrl,
   resolveProductGallery,
   validateImageFile,
@@ -179,4 +180,13 @@ test('ProductImageManager and ProductFormModal render gallery controls, badges, 
   assert.match(modalHtml, /Edit Product/);
   assert.match(modalHtml, /Cloud Product Gallery/);
   assert.match(modalHtml, /External \/ Fallback Image URL/);
+
+  assert.equal(
+    optimizeCloudinaryUrl('https://res.cloudinary.com/demo/image/upload/v123/products/headphone.png', 600),
+    'https://res.cloudinary.com/demo/image/upload/f_auto,q_auto,c_limit,w_600/v123/products/headphone.png'
+  );
+  assert.equal(
+    optimizeCloudinaryUrl('https://example.com/photo.jpg', 600),
+    'https://example.com/photo.jpg'
+  );
 });

@@ -4,7 +4,15 @@ import { Package } from 'lucide-react';
 /**
  * Renders a product image with a consistent neutral fallback when missing or unreachable.
  */
-export function ProductImage({ src, alt, className = 'h-full w-full object-cover', iconSize = 'h-10 w-10' }) {
+export function ProductImage({
+  src,
+  alt,
+  className = 'h-full w-full object-cover',
+  iconSize = 'h-10 w-10',
+  loading = 'lazy',
+  decoding = 'async',
+  fetchPriority,
+}) {
   const [failedSrc, setFailedSrc] = useState(null);
   const trimmed = typeof src === 'string' ? src.trim() : '';
   const hasValidImage = Boolean(trimmed) && failedSrc !== trimmed;
@@ -22,7 +30,9 @@ export function ProductImage({ src, alt, className = 'h-full w-full object-cover
     <img
       src={trimmed}
       alt={alt}
-      loading="lazy"
+      loading={loading}
+      decoding={decoding}
+      fetchPriority={fetchPriority}
       onError={() => setFailedSrc(trimmed)}
       className={className}
     />

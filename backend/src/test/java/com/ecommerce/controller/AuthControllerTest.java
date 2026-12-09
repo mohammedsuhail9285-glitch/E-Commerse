@@ -2,6 +2,9 @@ package com.ecommerce.controller;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -173,13 +176,25 @@ class AuthControllerTest {
         user.setActive(true);
         ShopSphereUserDetails principal = new ShopSphereUserDetails(user);
 
-        when(authService.getCurrentUser("ananya@example.com")).thenReturn(
-                new UserResponse(10L, "Ananya Iyer", "ananya@example.com", null, Role.CUSTOMER, true, Instant.now())
-        );
-
         mockMvc.perform(get("/api/auth/me").with(user(principal)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.fullName").value("Ananya Iyer"))
                 .andExpect(jsonPath("$.email").value("ananya@example.com"))
-                .andExpect(jsonPath("$.role").value("CUSTOMER"));
+                .andExpect(jsonPath("$.role").value("CUSTOMER"))
+                .andExpect(jsonPath("$.active").value(true));
+
+        verify(authService, never()).getCurrentUser(anyString());
+
+        User disabledUser = new User();
+        disabledUser.setId(11L);
+        disabledUser.setFullName("Inactive User");
+        disabledUser.setEmail("inactive@example.com");
+        disabledUser.setRole(Role.CUSTOMER);
+        disabledUser.setActive(false);
+
+        mockMvc.perform(get("/api/auth/me").with(user(new ShopSphereUserDetails(disabledUser))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
     }
 }

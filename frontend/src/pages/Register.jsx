@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Loader2, UserPlus } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import { fetchCsrfToken } from '../services/api';
 import { extractApiError, validateRegisterForm } from '../services/authService';
 import AlertBanner from '../components/common/AlertBanner';
-import Loading from '../components/common/Loading';
 
 export function Register() {
   const location = useLocation();
@@ -25,9 +25,9 @@ export function Register() {
 
   const redirectFrom = location.state?.from;
 
-  if (authLoading) {
-    return <Loading label="Checking existing session..." />;
-  }
+  useEffect(() => {
+    fetchCsrfToken().catch(() => null);
+  }, []);
 
   if (isAuthenticated) {
     return <Navigate to={redirectFrom || '/account'} replace />;
@@ -97,6 +97,12 @@ export function Register() {
         <p className="mt-1 text-sm text-slate-600">
           Save orders to your personal order history and speed up checkout.
         </p>
+        {authLoading && !submitting && (
+          <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-600" />
+            Checking existing session in background...
+          </p>
+        )}
       </div>
 
       {submitError && (

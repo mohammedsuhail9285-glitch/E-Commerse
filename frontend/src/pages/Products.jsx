@@ -408,24 +408,26 @@ export function Products() {
 
   const updateQueryParams = useCallback(
     (updates) => {
-      const next = new URLSearchParams(searchParams);
-      Object.entries(updates).forEach(([key, value]) => {
-        if (
-          value === undefined ||
-          value === null ||
-          value === '' ||
-          value === 'ALL' ||
-          (key === 'page' && value === 0) ||
-          (key === 'sort' && value === 'featured')
-        ) {
-          next.delete(key);
-        } else {
-          next.set(key, String(value));
-        }
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        Object.entries(updates).forEach(([key, value]) => {
+          if (
+            value === undefined ||
+            value === null ||
+            value === '' ||
+            value === 'ALL' ||
+            (key === 'page' && value === 0) ||
+            (key === 'sort' && value === 'featured')
+          ) {
+            next.delete(key);
+          } else {
+            next.set(key, String(value));
+          }
+        });
+        return next;
       });
-      setSearchParams(next);
     },
-    [searchParams, setSearchParams]
+    [setSearchParams]
   );
 
   // Debounce typed search updates into URL query params while preserving other filters
