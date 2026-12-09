@@ -14,12 +14,15 @@ import com.ecommerce.dto.ProductRequest;
 import com.ecommerce.dto.ProductResponse;
 import com.ecommerce.entity.Product;
 import com.ecommerce.entity.ProductImage;
+import com.ecommerce.entity.Seller;
+import com.ecommerce.entity.SellerApprovalStatus;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.DuplicateResourceException;
 import com.ecommerce.exception.ResourceInUseException;
 import com.ecommerce.exception.ResourceNotFoundException;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.repository.SellerRepository;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
@@ -439,6 +442,60 @@ class ProductServiceTest {
         assertThatThrownBy(() -> productService.getProductsByIds(oversized))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("50");
+    }
+
+    @Test
+    void createProductAssociatesDefaultHouseSellerAndUpdatePreservesSeller() {
+        SellerRepository sellerRepository = mock(SellerRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        ProductService sellerAwareService = new ProductService(
+                productRepository,
+                orderRepository,
+                imageStorageGateway,
+                sellerRepository
+        );
+
+        Seller houseSeller = new Seller();
+        houseSeller.setId(1L);
+        houseSeller.setShopName(Seller.HOUSE_SELLER_NAME);
+        houseSeller.setSlug(Seller.HOUSE_SELLER_SLUG);
+        houseSeller.setHouseSeller(true);
+        houseSeller.setApprovalStatus(SellerApprovalStatus.APPROVED);
+        houseSeller.setActive(true);
+
+        ProductRequest createRequest = new ProductRequest(
+                "Studio Monitor",
+                "Reference studio monitor speaker",
+                new BigDecimal("18500.00"),
+                "Audio",
+                "Yamaha",
+                "aud-yam-hs5",
+                "https://example.com/hs5.jpg",
+                8,
+                true
+        );
+
+        when(productRepository.existsBySkuIgnoreCase("AUD-YAM-HS5")).thenReturn(false);
+        when(sellerRepository.findFirstByHouseSellerTrueOrderByIdAsc()).thenReturn(Optional.of(houseSeller));
+        when(productRepository.save(any(Product.class))).thenAnswer(invocation -> {
+            Product saved = invocation.getArgument(0);
+            saved.setId(99L);
+            return saved;
+        });
+
+        ProductResponse created = sellerAwareService.createProduct(createRequest);
+        assertThat(created.id()).isEqualTo(99L);
+
+        ArgumentCaptor<Product> savedCaptor = ArgumentCaptor.forClass(Product.class);
+        verify(productRepository).save(savedCaptor.capture());
+        assertThat(savedCaptor.getValue().getSeller()).isSameAs(houseSeller);
+
+        Product existing = buildSampleProduct(99L, "Studio Monitor", "AUD-YAM-HS5", true);
+        existing.setSeller(houseSeller);
+        when(productRepository.findById(99L)).thenReturn(Optional.of(existing));
+        when(productRepository.existsBySkuIgnoreCaseAndIdNot("AUD-YAM-HS5", 99L)).thenReturn(false);
+
+        sellerAwareService.updateProduct(99L, createRequest);
+        assertThat(existing.getSeller()).isSameAs(houseSeller);
     }
 
     private static Product buildSampleProduct(Long id, String name, String sku, boolean active) {

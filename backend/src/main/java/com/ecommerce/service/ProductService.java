@@ -13,6 +13,7 @@ import com.ecommerce.exception.ResourceNotFoundException;
 import com.ecommerce.mapper.ProductMapper;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.repository.SellerRepository;
 import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -53,20 +54,31 @@ public class ProductService {
     private final ProductRepository productRepository;
     private final OrderRepository orderRepository;
     private final ImageStorageGateway imageStorageGateway;
+    private final SellerRepository sellerRepository;
 
     public ProductService(ProductRepository productRepository, OrderRepository orderRepository) {
-        this(productRepository, orderRepository, null);
+        this(productRepository, orderRepository, null, null);
+    }
+
+    public ProductService(
+            ProductRepository productRepository,
+            OrderRepository orderRepository,
+            ImageStorageGateway imageStorageGateway
+    ) {
+        this(productRepository, orderRepository, imageStorageGateway, null);
     }
 
     @Autowired
     public ProductService(
             ProductRepository productRepository,
             OrderRepository orderRepository,
-            ImageStorageGateway imageStorageGateway
+            ImageStorageGateway imageStorageGateway,
+            SellerRepository sellerRepository
     ) {
         this.productRepository = productRepository;
         this.orderRepository = orderRepository;
         this.imageStorageGateway = imageStorageGateway;
+        this.sellerRepository = sellerRepository;
     }
 
     /**
@@ -206,6 +218,9 @@ public class ProductService {
 
         Product product = new Product();
         ProductMapper.applyRequest(request, product, true);
+        if (sellerRepository != null) {
+            product.setSeller(sellerRepository.resolveDefaultHouseSeller());
+        }
         Product saved = productRepository.save(product);
         return ProductMapper.toResponse(saved);
     }

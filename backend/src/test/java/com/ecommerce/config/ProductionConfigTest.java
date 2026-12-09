@@ -131,4 +131,55 @@ class ProductionConfigTest {
 
         assertThat(content).doesNotContain("rzp_live_", "rzp_test_");
     }
+
+    @Test
+    void flywayBaselinesExistingSchemaSafelyAndSupportsEnvOverride() {
+        contextRunner.run(context -> {
+            assertThat(context.getEnvironment().getProperty("spring.flyway.enabled")).isEqualTo("true");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.locations"))
+                    .isEqualTo("classpath:db/migration");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.baseline-on-migrate")).isEqualTo("true");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.baseline-version")).isEqualTo("1");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.validate-on-migrate")).isEqualTo("true");
+        });
+
+        contextRunner
+                .withPropertyValues("FLYWAY_ENABLED=false", "FLYWAY_BASELINE_ON_MIGRATE=false")
+                .run(context -> {
+                    assertThat(context.getEnvironment().getProperty("spring.flyway.enabled")).isEqualTo("false");
+                    assertThat(context.getEnvironment().getProperty("spring.flyway.baseline-on-migrate"))
+                            .isEqualTo("false");
+                });
+    }
+
+    @Test
+    void stagingProfileUsesValidateAndSafeNoSeedDefaultsWithoutTouchingProd() {
+        contextRunner
+                .withPropertyValues(
+                        "spring.profiles.active=staging",
+                        "DB_URL=jdbc:postgresql://prod-example/neondb",
+                        "STAGING_DB_URL=jdbc:postgresql://staging-example/neondb",
+                        "STAGING_DB_USERNAME=staging_user",
+                        "STAGING_DB_PASSWORD=staging_pass"
+                )
+                .run(context -> {
+                    assertThat(context.getEnvironment().getProperty("spring.datasource.url"))
+                            .isEqualTo("jdbc:postgresql://staging-example/neondb");
+                    assertThat(context.getEnvironment().getProperty("spring.datasource.username"))
+                            .isEqualTo("staging_user");
+                    assertThat(context.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto"))
+                            .isEqualTo("validate");
+                    assertThat(context.getEnvironment().getProperty("spring.flyway.enabled")).isEqualTo("true");
+                    assertThat(context.getEnvironment().getProperty("spring.flyway.baseline-on-migrate"))
+                            .isEqualTo("true");
+                    assertThat(context.getEnvironment().getProperty("spring.flyway.baseline-version"))
+                            .isEqualTo("1");
+                    assertThat(context.getEnvironment().getProperty("spring.datasource.hikari.connection-timeout"))
+                            .isEqualTo("20000");
+                    assertThat(context.getEnvironment().getProperty("app.seed.enabled")).isEqualTo("false");
+                    assertThat(context.getEnvironment().getProperty("app.security.admin-init")).isEqualTo("false");
+                    assertThat(context.getEnvironment().getProperty("app.payments.expiration-job-enabled"))
+                            .isEqualTo("false");
+                });
+    }
 }

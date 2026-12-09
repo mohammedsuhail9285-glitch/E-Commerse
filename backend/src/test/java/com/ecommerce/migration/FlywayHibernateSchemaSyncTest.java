@@ -1,0 +1,142 @@
+package com.ecommerce.migration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+
+/**
+ * Verifies that after Flyway executes V1+V2, starting Hibernate with {@code ddl-auto=update}
+ * creates zero redundant unique constraints or duplicate indexes on {@code sellers} and {@code products}.
+ */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:shopsphere_drift_check;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
+        "spring.datasource.username=sa",
+        "spring.datasource.password=",
+        "spring.datasource.driver-class-name=org.h2.Driver",
+        "spring.jpa.database=H2",
+        "spring.jpa.hibernate.ddl-auto=update",
+        "spring.flyway.enabled=true",
+        "spring.flyway.baseline-on-migrate=false",
+        "app.seed.enabled=false",
+        "app.orders.sequence-init=false",
+        "app.security.admin-init=false",
+        "app.payments.expiration-job-enabled=false"
+})
+@Import(FlywayHibernateSchemaSyncTest.SnapshotFlywayConfig.class)
+class FlywayHibernateSchemaSyncTest {
+
+    @Autowired
+    private DataSource dataSource;
+
+    @Autowired
+    private SchemaSnapshotHolder snapshotHolder;
+
+    @Test
+    void hibernateUpdateCreatesNoRedundantConstraintsOrIndexesAfterFlyway() throws Exception {
+        assertThat(snapshotHolder.sellersConstraintsBefore).contains("uk_sellers_slug", "uk_sellers_user_id", "fk_sellers_user");
+        assertThat(snapshotHolder.productsConstraintsBefore).contains("fk_products_seller");
+
+        try (Connection conn = dataSource.getConnection()) {
+            List<String> sellersConstraintsAfter = querySingleColumn(conn, """
+                    SELECT constraint_name FROM information_schema.table_constraints
+                    WHERE LOWER(table_name) = 'sellers'
+                    ORDER BY constraint_name
+                    """);
+            List<String> sellersIndexesAfter = querySingleColumn(conn, """
+                    SELECT index_name FROM information_schema.indexes
+                    WHERE LOWER(table_name) = 'sellers'
+                    ORDER BY index_name
+                    """);
+            List<String> productsConstraintsAfter = querySingleColumn(conn, """
+                    SELECT constraint_name FROM information_schema.table_constraints
+                    WHERE LOWER(table_name) = 'products'
+                    ORDER BY constraint_name
+                    """);
+            List<String> productsIndexesAfter = querySingleColumn(conn, """
+                    SELECT index_name FROM information_schema.indexes
+                    WHERE LOWER(table_name) = 'products'
+                    ORDER BY index_name
+                    """);
+
+            assertThat(sellersConstraintsAfter).containsExactlyElementsOf(snapshotHolder.sellersConstraintsBefore);
+            assertThat(sellersIndexesAfter).containsExactlyElementsOf(snapshotHolder.sellersIndexesBefore);
+            assertThat(productsConstraintsAfter).containsExactlyElementsOf(snapshotHolder.productsConstraintsBefore);
+            assertThat(productsIndexesAfter).containsExactlyElementsOf(snapshotHolder.productsIndexesBefore);
+        }
+    }
+
+    @TestConfiguration
+    static class SnapshotFlywayConfig {
+
+        @Bean
+        SchemaSnapshotHolder schemaSnapshotHolder() {
+            return new SchemaSnapshotHolder();
+        }
+
+        @Bean
+        FlywayMigrationStrategy snapshotFlywayMigrationStrategy(
+                DataSource dataSource,
+                SchemaSnapshotHolder holder
+        ) {
+            return flyway -> {
+                flyway.migrate();
+                try (Connection conn = dataSource.getConnection()) {
+                    holder.sellersConstraintsBefore.addAll(querySingleColumn(conn, """
+                            SELECT constraint_name FROM information_schema.table_constraints
+                            WHERE LOWER(table_name) = 'sellers'
+                            ORDER BY constraint_name
+                            """));
+                    holder.sellersIndexesBefore.addAll(querySingleColumn(conn, """
+                            SELECT index_name FROM information_schema.indexes
+                            WHERE LOWER(table_name) = 'sellers'
+                            ORDER BY index_name
+                            """));
+                    holder.productsConstraintsBefore.addAll(querySingleColumn(conn, """
+                            SELECT constraint_name FROM information_schema.table_constraints
+                            WHERE LOWER(table_name) = 'products'
+                            ORDER BY constraint_name
+                            """));
+                    holder.productsIndexesBefore.addAll(querySingleColumn(conn, """
+                            SELECT index_name FROM information_schema.indexes
+                            WHERE LOWER(table_name) = 'products'
+                            ORDER BY index_name
+                            """));
+                } catch (Exception ex) {
+                    throw new IllegalStateException("Failed to snapshot schema metadata after Flyway migration", ex);
+                }
+            };
+        }
+    }
+
+    static class SchemaSnapshotHolder {
+        final List<String> sellersConstraintsBefore = new CopyOnWriteArrayList<>();
+        final List<String> sellersIndexesBefore = new CopyOnWriteArrayList<>();
+        final List<String> productsConstraintsBefore = new CopyOnWriteArrayList<>();
+        final List<String> productsIndexesBefore = new CopyOnWriteArrayList<>();
+    }
+
+    private static List<String> querySingleColumn(Connection conn, String sql) throws Exception {
+        List<String> values = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                values.add(rs.getString(1));
+            }
+        }
+        return values;
+    }
+}

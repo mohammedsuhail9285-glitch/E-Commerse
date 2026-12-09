@@ -1,0 +1,26 @@
+# Safe staging-branch dry-run profile (strict validation; no seeder/bootstrap mutations).
+# Requires explicit STAGING_DB_URL, STAGING_DB_USERNAME, and STAGING_DB_PASSWORD so backend/.env
+# DB_URL credentials can never be used accidentally during staging tests.
+spring:
+  datasource:
+    url: ${STAGING_DB_URL}
+    username: ${STAGING_DB_USERNAME}
+    password: ${STAGING_DB_PASSWORD}
+    hikari:
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:20000}
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:validate}
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    baseline-on-migrate: ${FLYWAY_BASELINE_ON_MIGRATE:true}
+    baseline-version: ${FLYWAY_BASELINE_VERSION:1}
+    validate-on-migrate: true
+
+app:
+  seed:
+    enabled: ${APP_SEED_ENABLED:false}
+  security:
+    admin-init: ${APP_SECURITY_ADMIN_INIT:false}
+  payments:
+    expiration-job-enabled: ${PAYMENT_EXPIRATION_JOB_ENABLED:false}

@@ -8,6 +8,7 @@ import org.springframework.boot.test.context.SpringBootTest;
         "app.orders.sequence-init=false",
         "app.security.admin-init=false",
         "app.payments.expiration-job-enabled=false",
+        "spring.flyway.enabled=false",
         "spring.jpa.hibernate.ddl-auto=none",
         "spring.jpa.properties.hibernate.boot.allow_jdbc_metadata_access=false",
         "spring.jpa.properties.jakarta.persistence.database-product-name=PostgreSQL",

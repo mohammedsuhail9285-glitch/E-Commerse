@@ -3,10 +3,14 @@ package com.ecommerce.entity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.ForeignKey;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
@@ -36,7 +40,9 @@ import org.hibernate.annotations.UpdateTimestamp;
                 @Index(name = "idx_products_active", columnList = "active"),
                 @Index(name = "idx_products_active_created", columnList = "active, created_at"),
                 @Index(name = "idx_products_name", columnList = "name"),
-                @Index(name = "idx_products_price", columnList = "price")
+                @Index(name = "idx_products_price", columnList = "price"),
+                @Index(name = "idx_products_seller_id", columnList = "seller_id"),
+                @Index(name = "idx_products_seller_active", columnList = "seller_id, active")
         }
 )
 public class Product {
@@ -44,6 +50,10 @@ public class Product {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "seller_id", nullable = false, foreignKey = @ForeignKey(name = "fk_products_seller"))
+    private Seller seller;
 
     @NotBlank(message = "Product name is required")
     @Size(max = 150, message = "Product name must not exceed 150 characters")
@@ -110,6 +120,14 @@ public class Product {
 
     public void setId(Long id) {
         this.id = id;
+    }
+
+    public Seller getSeller() {
+        return seller;
+    }
+
+    public void setSeller(Seller seller) {
+        this.seller = seller;
     }
 
     public String getName() {
