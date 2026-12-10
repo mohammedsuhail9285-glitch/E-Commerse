@@ -1,9 +1,10 @@
 import { createElement } from 'react';
 import { NavLink } from 'react-router-dom';
-import { FileCheck2, LayoutDashboard, Store } from 'lucide-react';
+import { FileCheck2, LayoutDashboard, Package, Store } from 'lucide-react';
 
 const SELLER_LINKS = [
   { to: '/seller/dashboard', label: 'Overview', icon: LayoutDashboard },
+  { to: '/seller/products', label: 'Products', icon: Package },
   { to: '/seller/profile', label: 'Shop Profile', icon: Store },
   { to: '/seller/kyc', label: 'KYC Documents', icon: FileCheck2 },
 ];

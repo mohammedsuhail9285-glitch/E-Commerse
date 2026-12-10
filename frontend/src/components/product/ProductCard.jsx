@@ -71,7 +71,10 @@ export function ProductCard({ product }) {
         </Link>
 
         <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-500">
-          <span className="truncate">{product.brand}</span>
+          <span className="truncate">
+            {product.brand}
+            {product.sellerName ? ` • ${product.sellerName}` : ''}
+          </span>
           {inCartQty > 0 && (
             <span className="shrink-0 font-medium text-brand-600">
               In cart: {inCartQty}

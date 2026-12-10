@@ -1,6 +1,7 @@
 package com.ecommerce.service;
 
 import com.ecommerce.dto.ProductResponse;
+import com.ecommerce.dto.SellerProductResponse;
 import com.ecommerce.entity.Product;
 import com.ecommerce.entity.ProductImage;
 import com.ecommerce.exception.BadRequestException;
@@ -9,6 +10,7 @@ import com.ecommerce.mapper.ProductMapper;
 import com.ecommerce.repository.ProductImageRepository;
 import com.ecommerce.repository.ProductRepository;
 import com.ecommerce.service.ImageStorageGateway.StoredImageResult;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -39,23 +41,24 @@ public class ProductImagePersistenceService {
 
     @Transactional(readOnly = true)
     public ProductSnapshot inspectForUpload(Long productId) {
-        Product product = findProductOrThrow(productId);
-        List<ProductImage> gallery = productImageRepository.findByProductIdOrderByDisplayOrderAscIdAsc(productId);
-        int effectiveCount = gallery.size();
-        if (gallery.isEmpty() && product.getImageUrl() != null && !product.getImageUrl().isBlank()) {
-            effectiveCount = 1;
-        }
-        return new ProductSnapshot(product.getId(), product.getName(), effectiveCount);
+        return inspectForUploadInternal(productId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public ProductSnapshot inspectForSellerUpload(Long productId, Long sellerId) {
+        requireValidSellerId(sellerId);
+        return inspectForUploadInternal(productId, sellerId);
     }
 
     @Transactional(readOnly = true)
     public void verifyImageOwnership(Long productId, Long imageId) {
-        findProductOrThrow(productId);
-        if (productImageRepository.findByIdAndProductId(imageId, productId).isEmpty()) {
-            throw new ResourceNotFoundException(
-                    "Image not found with id " + imageId + " for product id " + productId + "."
-            );
-        }
+        verifyImageOwnershipInternal(productId, imageId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public void verifySellerImageOwnership(Long productId, Long sellerId, Long imageId) {
+        requireValidSellerId(sellerId);
+        verifyImageOwnershipInternal(productId, imageId, sellerId);
     }
 
     @Transactional
@@ -64,7 +67,109 @@ public class ProductImagePersistenceService {
             List<StoredImageResult> uploadedResults,
             Integer primaryIndex
     ) {
-        Product product = findProductForUpdateOrThrow(productId);
+        Product savedProduct = addUploadedImagesInternal(productId, null, uploadedResults, primaryIndex);
+        return ProductMapper.toResponse(savedProduct);
+    }
+
+    @Transactional
+    public SellerProductResponse addUploadedImagesForSeller(
+            Long productId,
+            Long sellerId,
+            List<StoredImageResult> uploadedResults,
+            Integer primaryIndex
+    ) {
+        requireValidSellerId(sellerId);
+        Product savedProduct = addUploadedImagesInternal(productId, sellerId, uploadedResults, primaryIndex);
+        return ProductMapper.toSellerResponse(savedProduct);
+    }
+
+    @Transactional
+    public ReplaceResult replaceImage(Long productId, Long imageId, StoredImageResult replacement) {
+        InternalMutation<String> result = replaceImageInternal(productId, null, imageId, replacement);
+        return new ReplaceResult(ProductMapper.toResponse(result.product()), result.extra());
+    }
+
+    @Transactional
+    public SellerReplaceResult replaceImageForSeller(
+            Long productId,
+            Long sellerId,
+            Long imageId,
+            StoredImageResult replacement
+    ) {
+        requireValidSellerId(sellerId);
+        InternalMutation<String> result = replaceImageInternal(productId, sellerId, imageId, replacement);
+        return new SellerReplaceResult(ProductMapper.toSellerResponse(result.product()), result.extra());
+    }
+
+    @Transactional
+    public ProductResponse setPrimaryImage(Long productId, Long imageId) {
+        Product savedProduct = setPrimaryImageInternal(productId, null, imageId);
+        return ProductMapper.toResponse(savedProduct);
+    }
+
+    @Transactional
+    public SellerProductResponse setPrimaryImageForSeller(Long productId, Long sellerId, Long imageId) {
+        requireValidSellerId(sellerId);
+        Product savedProduct = setPrimaryImageInternal(productId, sellerId, imageId);
+        return ProductMapper.toSellerResponse(savedProduct);
+    }
+
+    @Transactional
+    public ProductResponse reorderImages(Long productId, List<Long> orderedImageIds) {
+        Product savedProduct = reorderImagesInternal(productId, null, orderedImageIds);
+        return ProductMapper.toResponse(savedProduct);
+    }
+
+    @Transactional
+    public SellerProductResponse reorderImagesForSeller(
+            Long productId,
+            Long sellerId,
+            List<Long> orderedImageIds
+    ) {
+        requireValidSellerId(sellerId);
+        Product savedProduct = reorderImagesInternal(productId, sellerId, orderedImageIds);
+        return ProductMapper.toSellerResponse(savedProduct);
+    }
+
+    @Transactional
+    public DeleteResult deleteImage(Long productId, Long imageId) {
+        InternalMutation<String> result = deleteImageInternal(productId, null, imageId);
+        return new DeleteResult(ProductMapper.toResponse(result.product()), result.extra());
+    }
+
+    @Transactional
+    public SellerDeleteResult deleteImageForSeller(Long productId, Long sellerId, Long imageId) {
+        requireValidSellerId(sellerId);
+        InternalMutation<String> result = deleteImageInternal(productId, sellerId, imageId);
+        return new SellerDeleteResult(ProductMapper.toSellerResponse(result.product()), result.extra());
+    }
+
+    private ProductSnapshot inspectForUploadInternal(Long productId, Long expectedSellerId) {
+        Product product = findProductOrThrow(productId, expectedSellerId);
+        List<ProductImage> gallery = productImageRepository.findByProductIdOrderByDisplayOrderAscIdAsc(productId);
+        int effectiveCount = gallery.size();
+        if (gallery.isEmpty() && product.getImageUrl() != null && !product.getImageUrl().isBlank()) {
+            effectiveCount = 1;
+        }
+        return new ProductSnapshot(product.getId(), product.getName(), effectiveCount);
+    }
+
+    private void verifyImageOwnershipInternal(Long productId, Long imageId, Long expectedSellerId) {
+        findProductOrThrow(productId, expectedSellerId);
+        if (productImageRepository.findByIdAndProductId(imageId, productId).isEmpty()) {
+            throw new ResourceNotFoundException(
+                    "Image not found with id " + imageId + " for product id " + productId + "."
+            );
+        }
+    }
+
+    private Product addUploadedImagesInternal(
+            Long productId,
+            Long expectedSellerId,
+            List<StoredImageResult> uploadedResults,
+            Integer primaryIndex
+    ) {
+        Product product = findProductForUpdateOrThrow(productId, expectedSellerId);
         List<ProductImage> gallery = new ArrayList<>(
                 productImageRepository.findByProductIdOrderByDisplayOrderAscIdAsc(productId)
         );
@@ -107,14 +212,16 @@ public class ProductImagePersistenceService {
         }
 
         List<ProductImage> savedGallery = productImageRepository.saveAll(gallery);
-        syncProductImages(product, savedGallery);
-        Product savedProduct = productRepository.save(product);
-        return ProductMapper.toResponse(savedProduct);
+        return saveUpdatedGallery(product, savedGallery, expectedSellerId);
     }
 
-    @Transactional
-    public ReplaceResult replaceImage(Long productId, Long imageId, StoredImageResult replacement) {
-        Product product = findProductForUpdateOrThrow(productId);
+    private InternalMutation<String> replaceImageInternal(
+            Long productId,
+            Long expectedSellerId,
+            Long imageId,
+            StoredImageResult replacement
+    ) {
+        Product product = findProductForUpdateOrThrow(productId, expectedSellerId);
         ProductImage target = productImageRepository.findByIdAndProductId(imageId, productId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Image not found with id " + imageId + " for product id " + productId + "."
@@ -129,14 +236,12 @@ public class ProductImagePersistenceService {
         productImageRepository.save(target);
 
         List<ProductImage> gallery = productImageRepository.findByProductIdOrderByDisplayOrderAscIdAsc(productId);
-        syncProductImages(product, gallery);
-        Product savedProduct = productRepository.save(product);
-        return new ReplaceResult(ProductMapper.toResponse(savedProduct), oldPublicId);
+        Product savedProduct = saveUpdatedGallery(product, gallery, expectedSellerId);
+        return new InternalMutation<>(savedProduct, oldPublicId);
     }
 
-    @Transactional
-    public ProductResponse setPrimaryImage(Long productId, Long imageId) {
-        Product product = findProductForUpdateOrThrow(productId);
+    private Product setPrimaryImageInternal(Long productId, Long expectedSellerId, Long imageId) {
+        Product product = findProductForUpdateOrThrow(productId, expectedSellerId);
         List<ProductImage> gallery = productImageRepository.findByProductIdOrderByDisplayOrderAscIdAsc(productId);
         boolean found = false;
         for (ProductImage image : gallery) {
@@ -152,14 +257,15 @@ public class ProductImagePersistenceService {
             );
         }
         List<ProductImage> savedGallery = productImageRepository.saveAll(gallery);
-        syncProductImages(product, savedGallery);
-        Product savedProduct = productRepository.save(product);
-        return ProductMapper.toResponse(savedProduct);
+        return saveUpdatedGallery(product, savedGallery, expectedSellerId);
     }
 
-    @Transactional
-    public ProductResponse reorderImages(Long productId, List<Long> orderedImageIds) {
-        Product product = findProductForUpdateOrThrow(productId);
+    private Product reorderImagesInternal(
+            Long productId,
+            Long expectedSellerId,
+            List<Long> orderedImageIds
+    ) {
+        Product product = findProductForUpdateOrThrow(productId, expectedSellerId);
         List<ProductImage> gallery = productImageRepository.findByProductIdOrderByDisplayOrderAscIdAsc(productId);
         if (gallery.isEmpty()) {
             throw new BadRequestException("This product has no gallery images to reorder.");
@@ -190,14 +296,15 @@ public class ProductImagePersistenceService {
         }
 
         List<ProductImage> savedGallery = productImageRepository.saveAll(reordered);
-        syncProductImages(product, savedGallery);
-        Product savedProduct = productRepository.save(product);
-        return ProductMapper.toResponse(savedProduct);
+        return saveUpdatedGallery(product, savedGallery, expectedSellerId);
     }
 
-    @Transactional
-    public DeleteResult deleteImage(Long productId, Long imageId) {
-        Product product = findProductForUpdateOrThrow(productId);
+    private InternalMutation<String> deleteImageInternal(
+            Long productId,
+            Long expectedSellerId,
+            Long imageId
+    ) {
+        Product product = findProductForUpdateOrThrow(productId, expectedSellerId);
         List<ProductImage> gallery = new ArrayList<>(
                 productImageRepository.findByProductIdOrderByDisplayOrderAscIdAsc(productId)
         );
@@ -238,29 +345,56 @@ public class ProductImagePersistenceService {
         List<ProductImage> savedGallery = gallery.isEmpty()
                 ? List.of()
                 : productImageRepository.saveAll(gallery);
-        syncProductImages(product, savedGallery);
-        Product savedProduct = productRepository.save(product);
-        return new DeleteResult(ProductMapper.toResponse(savedProduct), removedPublicId);
+        Product savedProduct = saveUpdatedGallery(product, savedGallery, expectedSellerId);
+        return new InternalMutation<>(savedProduct, removedPublicId);
     }
 
-    private Product findProductOrThrow(Long productId) {
-        if (productId == null || productId <= 0) {
-            throw new BadRequestException("Product ID must be a positive number.");
+    private Product saveUpdatedGallery(
+            Product product,
+            List<ProductImage> savedGallery,
+            Long expectedSellerId
+    ) {
+        product.replaceImages(savedGallery);
+        // Any seller mutation to primary or gallery images requires admin re-review
+        if (expectedSellerId != null) {
+            product.markPendingReview(Instant.now());
+        }
+        return productRepository.save(product);
+    }
+
+    private Product findProductOrThrow(Long productId, Long expectedSellerId) {
+        validatePositiveProductId(productId);
+        if (expectedSellerId != null) {
+            return productRepository.findByIdAndSellerId(productId, expectedSellerId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
         }
         return productRepository.findById(productId)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
     }
 
-    private Product findProductForUpdateOrThrow(Long productId) {
-        if (productId == null || productId <= 0) {
-            throw new BadRequestException("Product ID must be a positive number.");
+    private Product findProductForUpdateOrThrow(Long productId, Long expectedSellerId) {
+        validatePositiveProductId(productId);
+        if (expectedSellerId != null) {
+            return productRepository.findByIdAndSellerIdForUpdate(productId, expectedSellerId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
         }
         return productRepository.findByIdForUpdate(productId)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
     }
 
-    private static void syncProductImages(Product product, List<ProductImage> gallery) {
-        product.replaceImages(gallery);
+    private static void validatePositiveProductId(Long productId) {
+        if (productId == null || productId <= 0) {
+            throw new BadRequestException("Product ID must be a positive number.");
+        }
+    }
+
+    private static void requireValidSellerId(Long sellerId) {
+        if (sellerId == null || sellerId <= 0) {
+            throw new BadRequestException("Authenticated seller ID is required.");
+        }
+    }
+
+    private record InternalMutation<T>(Product product, T extra) {
     }
 
     public record ProductSnapshot(Long productId, String productName, int existingImageCount) {
@@ -270,5 +404,11 @@ public class ProductImagePersistenceService {
     }
 
     public record DeleteResult(ProductResponse product, String deletedPublicId) {
+    }
+
+    public record SellerReplaceResult(SellerProductResponse product, String replacedPublicId) {
+    }
+
+    public record SellerDeleteResult(SellerProductResponse product, String deletedPublicId) {
     }
 }

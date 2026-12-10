@@ -52,7 +52,8 @@ class FlywayHibernateSchemaSyncTest {
                 .contains("uk_sellers_slug", "uk_sellers_user_id", "fk_sellers_user", "fk_sellers_reviewed_by_admin");
         assertThat(snapshotHolder.kycConstraintsBefore)
                 .contains("uk_seller_kyc_seller_doc_type", "fk_seller_kyc_seller", "fk_seller_kyc_verified_by");
-        assertThat(snapshotHolder.productsConstraintsBefore).contains("fk_products_seller");
+        assertThat(snapshotHolder.productsConstraintsBefore)
+                .contains("fk_products_seller", "fk_products_moderated_by_admin", "products_approval_status_check");
 
         try (Connection conn = dataSource.getConnection()) {
             List<String> sellersConstraintsAfter = querySingleColumn(conn, """

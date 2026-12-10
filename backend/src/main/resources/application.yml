@@ -65,6 +65,7 @@ app:
       checkout-payment-max-requests: ${RATE_LIMIT_CHECKOUT_PAYMENT_MAX:15}
       password-change-max-requests: ${RATE_LIMIT_PASSWORD_CHANGE_MAX:5}
       kyc-upload-max-requests: ${RATE_LIMIT_KYC_UPLOAD_MAX:10}
+      product-image-upload-max-requests: ${RATE_LIMIT_PRODUCT_IMAGE_UPLOAD_MAX:20}
     bootstrap-admin:
       email: ${ADMIN_BOOTSTRAP_EMAIL:}
       password: ${ADMIN_BOOTSTRAP_PASSWORD:}

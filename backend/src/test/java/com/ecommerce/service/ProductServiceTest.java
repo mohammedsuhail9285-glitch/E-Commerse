@@ -13,9 +13,11 @@ import com.ecommerce.dto.ProductPermanentDeleteResponse;
 import com.ecommerce.dto.ProductRequest;
 import com.ecommerce.dto.ProductResponse;
 import com.ecommerce.entity.Product;
+import com.ecommerce.entity.ProductApprovalStatus;
 import com.ecommerce.entity.ProductImage;
 import com.ecommerce.entity.Seller;
 import com.ecommerce.entity.SellerApprovalStatus;
+import com.ecommerce.entity.User;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.DuplicateResourceException;
 import com.ecommerce.exception.ResourceInUseException;
@@ -26,6 +28,8 @@ import com.ecommerce.repository.SellerRepository;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
@@ -290,6 +294,11 @@ class ProductServiceTest {
         CriteriaBuilder cb = mock(CriteriaBuilder.class);
 
         Path activePath = mock(Path.class);
+        Path approvalStatusPath = mock(Path.class);
+        Path sellerApprovalStatusPath = mock(Path.class);
+        Path sellerActivePath = mock(Path.class);
+        Path sellerUserIdPath = mock(Path.class);
+        Path sellerUserActivePath = mock(Path.class);
         Path categoryPath = mock(Path.class);
         Path pricePath = mock(Path.class);
         Path namePath = mock(Path.class);
@@ -297,7 +306,17 @@ class ProductServiceTest {
         Path brandPath = mock(Path.class);
         Path skuPath = mock(Path.class);
 
+        Join sellerJoin = mock(Join.class);
+        Join sellerUserJoin = mock(Join.class);
+
         when(root.get("active")).thenReturn(activePath);
+        when(root.get("approvalStatus")).thenReturn(approvalStatusPath);
+        when(root.join("seller", JoinType.INNER)).thenReturn(sellerJoin);
+        when(sellerJoin.get("approvalStatus")).thenReturn(sellerApprovalStatusPath);
+        when(sellerJoin.get("active")).thenReturn(sellerActivePath);
+        when(sellerJoin.join("user", JoinType.LEFT)).thenReturn(sellerUserJoin);
+        when(sellerUserJoin.get("id")).thenReturn(sellerUserIdPath);
+        when(sellerUserJoin.get("active")).thenReturn(sellerUserActivePath);
         when(root.get("category")).thenReturn(categoryPath);
         when(root.get("price")).thenReturn(pricePath);
         when(root.get("name")).thenReturn(namePath);
@@ -318,6 +337,12 @@ class ProductServiceTest {
         when(cb.lower(categoryPath)).thenReturn(lowerCategory);
 
         Predicate activePred = mock(Predicate.class);
+        Predicate approvalPred = mock(Predicate.class);
+        Predicate sellerApprovedPred = mock(Predicate.class);
+        Predicate sellerActivePred = mock(Predicate.class);
+        Predicate sellerUserNullPred = mock(Predicate.class);
+        Predicate sellerUserActivePred = mock(Predicate.class);
+        Predicate sellerUserOrPred = mock(Predicate.class);
         Predicate catPred = mock(Predicate.class);
         Predicate minPred = mock(Predicate.class);
         Predicate maxPred = mock(Predicate.class);
@@ -326,11 +351,18 @@ class ProductServiceTest {
         Predicate likePred = mock(Predicate.class);
 
         when(cb.isTrue(activePath)).thenReturn(activePred);
+        when(cb.equal(approvalStatusPath, ProductApprovalStatus.APPROVED)).thenReturn(approvalPred);
+        when(cb.equal(sellerApprovalStatusPath, SellerApprovalStatus.APPROVED)).thenReturn(sellerApprovedPred);
+        when(cb.isTrue(sellerActivePath)).thenReturn(sellerActivePred);
+        when(cb.isNull(sellerUserIdPath)).thenReturn(sellerUserNullPred);
+        when(cb.isTrue(sellerUserActivePath)).thenReturn(sellerUserActivePred);
+        when(cb.or(sellerUserNullPred, sellerUserActivePred)).thenReturn(sellerUserOrPred);
         when(cb.equal(lowerCategory, "audio")).thenReturn(catPred);
         when(cb.greaterThanOrEqualTo(pricePath, new BigDecimal("500.00"))).thenReturn(minPred);
         when(cb.lessThanOrEqualTo(pricePath, new BigDecimal("2500.00"))).thenReturn(maxPred);
         when(cb.like(any(Expression.class), any(String.class), eq('\\'))).thenReturn(likePred);
-        when(cb.or(any(Predicate[].class))).thenReturn(searchOrPred);
+        when(cb.or(any(Predicate.class), any(Predicate.class), any(Predicate.class), any(Predicate.class), any(Predicate.class)))
+                .thenReturn(searchOrPred);
         when(cb.and(any(Predicate[].class))).thenReturn(combinedPred);
 
         Specification<Product> spec = productService.buildFilterSpecification(
@@ -346,6 +378,9 @@ class ProductServiceTest {
         assertThat(result).isSameAs(combinedPred);
 
         verify(cb).isTrue(activePath);
+        verify(cb).equal(approvalStatusPath, ProductApprovalStatus.APPROVED);
+        verify(cb).equal(sellerApprovalStatusPath, SellerApprovalStatus.APPROVED);
+        verify(cb).isTrue(sellerActivePath);
         verify(cb).equal(lowerCategory, "audio");
         verify(cb).greaterThanOrEqualTo(pricePath, new BigDecimal("500.00"));
         verify(cb).lessThanOrEqualTo(pricePath, new BigDecimal("2500.00"));
@@ -428,12 +463,18 @@ class ProductServiceTest {
     }
 
     @Test
-    void getProductsByIdsDeduplicatesPreservesRequestedOrderAndRejectsOversizedBatch() {
+    void getProductsByIdsDeduplicatesPreservesRequestedOrderAndFiltersUnapprovedOrSuspended() {
         Product p1 = buildSampleProduct(10L, "Headphones", "AUD-10", true);
         Product p2 = buildSampleProduct(20L, "Keyboard", "ELC-20", true);
-        when(productRepository.findByIdInAndActiveTrue(List.of(20L, 10L))).thenReturn(List.of(p1, p2));
+        Product pendingProduct = buildSampleProduct(30L, "Pending Item", "PEN-30", true);
+        pendingProduct.setApprovalStatus(ProductApprovalStatus.PENDING_REVIEW);
+        Product suspendedSellerProduct = buildSampleProduct(40L, "Suspended Shop Item", "SUS-40", true);
+        suspendedSellerProduct.getSeller().setApprovalStatus(SellerApprovalStatus.SUSPENDED);
 
-        List<ProductResponse> ordered = productService.getProductsByIds(List.of(20L, 10L, 20L, -1L));
+        when(productRepository.findStorefrontVisibleByIdIn(List.of(20L, 10L, 30L, 40L)))
+                .thenReturn(List.of(p1, p2, pendingProduct, suspendedSellerProduct));
+
+        List<ProductResponse> ordered = productService.getProductsByIds(List.of(20L, 10L, 30L, 40L, 20L, -1L));
         assertThat(ordered).extracting(ProductResponse::id).containsExactly(20L, 10L);
 
         assertThat(productService.getProductsByIds(List.of())).isEmpty();
@@ -442,6 +483,26 @@ class ProductServiceTest {
         assertThatThrownBy(() -> productService.getProductsByIds(oversized))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("50");
+    }
+
+    @Test
+    void getProductByIdHidesPendingRejectedOrSuspendedSellerProductsFromPublicStorefront() {
+        Product pending = buildSampleProduct(51L, "Pending Coffee", "CF-51", true);
+        pending.setApprovalStatus(ProductApprovalStatus.PENDING_REVIEW);
+        when(productRepository.findById(51L)).thenReturn(Optional.of(pending));
+
+        assertThatThrownBy(() -> productService.getProductById(51L, false))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThat(productService.getProductById(51L, true).id()).isEqualTo(51L);
+
+        Product suspendedSellerItem = buildSampleProduct(52L, "Suspended Honey", "HN-52", true);
+        suspendedSellerItem.getSeller().setApprovalStatus(SellerApprovalStatus.SUSPENDED);
+        suspendedSellerItem.getSeller().setActive(false);
+        when(productRepository.findById(52L)).thenReturn(Optional.of(suspendedSellerItem));
+
+        assertThatThrownBy(() -> productService.getProductById(52L, false))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThat(productService.getProductById(52L, true).id()).isEqualTo(52L);
     }
 
     @Test
@@ -499,8 +560,17 @@ class ProductServiceTest {
     }
 
     private static Product buildSampleProduct(Long id, String name, String sku, boolean active) {
+        Seller seller = new Seller();
+        seller.setId(1L);
+        seller.setShopName(Seller.HOUSE_SELLER_NAME);
+        seller.setSlug(Seller.HOUSE_SELLER_SLUG);
+        seller.setHouseSeller(true);
+        seller.setApprovalStatus(SellerApprovalStatus.APPROVED);
+        seller.setActive(true);
+
         Product p = new Product();
         p.setId(id);
+        p.setSeller(seller);
         p.setName(name);
         p.setDescription("Sample description");
         p.setPrice(new BigDecimal("2999.00"));
@@ -509,6 +579,7 @@ class ProductServiceTest {
         p.setSku(sku);
         p.setStockQuantity(10);
         p.setActive(active);
+        p.setApprovalStatus(ProductApprovalStatus.APPROVED);
         p.setCreatedAt(Instant.now());
         p.setUpdatedAt(Instant.now());
         return p;

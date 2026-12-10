@@ -6,7 +6,10 @@ import { MemoryRouter } from 'react-router-dom';
 import { AdminDashboardView } from './AdminDashboard.jsx';
 import { AdminOrdersView } from './AdminOrders.jsx';
 import { AdminOrderDetailsView } from './AdminOrderDetails.jsx';
-import { AdminProductsView } from './AdminProducts.jsx';
+import {
+  AdminProductsView,
+  ProductRejectModal,
+} from './AdminProducts.jsx';
 
 function renderWithRouter(element, initialPath = '/admin/dashboard') {
   return renderToStaticMarkup(
@@ -250,6 +253,106 @@ test('AdminOrderDetailsView renders customer details, delivery address, items, p
   assert.match(terminalHtml, /No further status transitions available/);
 });
 
+test('AdminProductsView displays non-sensitive seller status indicators and ProductRejectModal renders cleanly', () => {
+  const html = renderWithRouter(
+    React.createElement(AdminProductsView, {
+      productsPage: {
+        content: [
+          {
+            id: 1,
+            name: 'Live House Coffee',
+            sku: 'COF-01',
+            brand: 'ShopSphere',
+            category: 'Beverages',
+            price: 399,
+            stockQuantity: 20,
+            active: true,
+            approvalStatus: 'APPROVED',
+            sellerName: 'ShopSphere Direct',
+            sellerApprovalStatus: 'APPROVED',
+            sellerActive: true,
+            sellerEmail: 'hidden-house@example.com',
+            sellerPan: 'ABCDE1234F',
+          },
+          {
+            id: 2,
+            name: 'Pending Artisan Honey',
+            sku: 'HON-02',
+            brand: 'Pollachi Farms',
+            category: 'Grocery',
+            price: 499,
+            stockQuantity: 10,
+            active: true,
+            approvalStatus: 'APPROVED',
+            sellerName: 'Pollachi Naturals',
+            sellerApprovalStatus: 'PENDING_APPROVAL',
+            sellerActive: false,
+          },
+          {
+            id: 3,
+            name: 'Suspended Millet Mix',
+            sku: 'MIL-03',
+            brand: 'Kovai Grains',
+            category: 'Grocery',
+            price: 250,
+            stockQuantity: 12,
+            active: true,
+            approvalStatus: 'APPROVED',
+            sellerName: 'Kovai Stores',
+            sellerApprovalStatus: 'SUSPENDED',
+            sellerActive: false,
+          },
+          {
+            id: 4,
+            name: 'Inactive Cotton Towel',
+            sku: 'TOW-04',
+            brand: 'TexHub',
+            category: 'Home',
+            price: 599,
+            stockQuantity: 5,
+            active: true,
+            approvalStatus: 'APPROVED',
+            sellerName: 'Coimbatore Looms',
+            sellerApprovalStatus: 'APPROVED',
+            sellerActive: false,
+          },
+        ],
+        page: 0,
+        size: 15,
+        totalElements: 4,
+        totalPages: 1,
+        first: true,
+        last: true,
+      },
+      categories: ['Beverages', 'Grocery', 'Home'],
+    }),
+    '/admin/products'
+  );
+
+  assert.match(html, /Approved &amp; Active/);
+  assert.match(html, /Seller Pending/);
+  assert.match(html, /Seller Suspended/);
+  assert.match(html, /Seller Inactive/);
+  assert.doesNotMatch(html, /hidden-house@example\.com|ABCDE1234F/);
+  assert.doesNotMatch(html, /Local Development Notice|Phase 2/i);
+
+  const rejectHtml = renderToStaticMarkup(
+    React.createElement(ProductRejectModal, {
+      target: { id: 3, name: 'Suspended Millet Mix', sku: 'MIL-03' },
+      reason: 'Bad label',
+      submitting: false,
+      error: 'Reason must be descriptive.',
+      onReasonChange: () => {},
+      onCancel: () => {},
+      onConfirm: () => {},
+    })
+  );
+
+  assert.match(rejectHtml, /Reject Product/);
+  assert.match(rejectHtml, /Suspended Millet Mix/);
+  assert.match(rejectHtml, /Reason must be descriptive\./);
+});
+
 test('AdminProductsView renders Deactivate and Delete Permanently actions, confirmation dialog, success, and blocked error states', () => {
   const sampleProduct = {
     id: 14,
@@ -314,4 +417,49 @@ test('AdminProductsView renders Deactivate and Delete Permanently actions, confi
 
   assert.match(blockedHtml, /referenced by existing customer orders/);
   assert.match(blockedHtml, /Deactivate the product instead/);
+});
+
+test('AdminProductsView renders seller attribution, product moderation actions, and rejection dialog', () => {
+  const pendingVendorProduct = {
+    id: 81,
+    name: 'Kovai Cotton Bedspread',
+    sku: 'TEX-KOV-81',
+    brand: 'Kovai Looms',
+    category: 'Home Textiles',
+    price: 1899,
+    stockQuantity: 15,
+    active: true,
+    approvalStatus: 'PENDING_REVIEW',
+    sellerId: 12,
+    sellerName: 'Kovai Handlooms',
+    imageUrl: null,
+  };
+
+  const moderationHtml = renderWithRouter(
+    React.createElement(AdminProductsView, {
+      productsPage: {
+        content: [pendingVendorProduct],
+        page: 0,
+        size: 15,
+        totalElements: 1,
+        totalPages: 1,
+        first: true,
+        last: true,
+      },
+      categories: ['Home Textiles'],
+      approvalFilter: 'PENDING_REVIEW',
+      rejectTarget: pendingVendorProduct,
+      rejectReason: 'Images need brighter natural lighting.',
+    }),
+    '/admin/products'
+  );
+
+  assert.match(moderationHtml, /Kovai Cotton Bedspread/);
+  assert.match(moderationHtml, /Kovai Handlooms/);
+  assert.match(moderationHtml, /Pending Review/);
+  assert.match(moderationHtml, /Approve/);
+  assert.match(moderationHtml, /Reject/);
+  assert.match(moderationHtml, /Reject Product Listing/);
+  assert.match(moderationHtml, /Confirm Rejection/);
+  assert.doesNotMatch(moderationHtml, /Local Development Notice|Phase 2/i);
 });

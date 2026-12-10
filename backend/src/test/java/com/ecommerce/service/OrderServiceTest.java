@@ -20,7 +20,10 @@ import com.ecommerce.entity.Payment;
 import com.ecommerce.entity.PaymentMethod;
 import com.ecommerce.entity.PaymentStatus;
 import com.ecommerce.entity.Product;
+import com.ecommerce.entity.ProductApprovalStatus;
 import com.ecommerce.entity.Role;
+import com.ecommerce.entity.Seller;
+import com.ecommerce.entity.SellerApprovalStatus;
 import com.ecommerce.entity.User;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.DuplicateResourceException;
@@ -189,6 +192,37 @@ class OrderServiceTest {
         assertThatThrownBy(() -> orderService.placeOrder(inactiveRequest))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("inactive");
+
+        Product pendingReview = product(5L, "Pending Shirt", "APP-05", "LocalBrand", new BigDecimal("899.00"), 5, true);
+        pendingReview.setApprovalStatus(ProductApprovalStatus.PENDING_REVIEW);
+        when(productRepository.findAllByIdInForUpdate(List.of(5L))).thenReturn(List.of(pendingReview));
+        CreateOrderRequest pendingRequest = new CreateOrderRequest(
+                null,
+                "Diya Nair",
+                "diya@example.com",
+                "9876543210",
+                sampleAddress(),
+                List.of(new OrderItemRequest(5L, 1))
+        );
+        assertThatThrownBy(() -> orderService.placeOrder(pendingRequest))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("not approved");
+
+        Product suspendedSellerProduct = product(6L, "Suspended Seller Bag", "BAG-06", "Kovai", new BigDecimal("1499.00"), 5, true);
+        suspendedSellerProduct.getSeller().setApprovalStatus(SellerApprovalStatus.SUSPENDED);
+        suspendedSellerProduct.getSeller().setActive(false);
+        when(productRepository.findAllByIdInForUpdate(List.of(6L))).thenReturn(List.of(suspendedSellerProduct));
+        CreateOrderRequest suspendedRequest = new CreateOrderRequest(
+                null,
+                "Diya Nair",
+                "diya@example.com",
+                "9876543210",
+                sampleAddress(),
+                List.of(new OrderItemRequest(6L, 1))
+        );
+        assertThatThrownBy(() -> orderService.placeOrder(suspendedRequest))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("unavailable");
 
         verify(orderRepository, never()).save(any());
     }
@@ -367,8 +401,17 @@ class OrderServiceTest {
             int stock,
             boolean active
     ) {
+        Seller seller = new Seller();
+        seller.setId(1L);
+        seller.setShopName(Seller.HOUSE_SELLER_NAME);
+        seller.setSlug(Seller.HOUSE_SELLER_SLUG);
+        seller.setHouseSeller(true);
+        seller.setApprovalStatus(SellerApprovalStatus.APPROVED);
+        seller.setActive(true);
+
         Product p = new Product();
         p.setId(id);
+        p.setSeller(seller);
         p.setName(name);
         p.setDescription("Description");
         p.setPrice(price);
@@ -378,6 +421,7 @@ class OrderServiceTest {
         p.setImageUrl("https://example.com/" + id + ".jpg");
         p.setStockQuantity(stock);
         p.setActive(active);
+        p.setApprovalStatus(ProductApprovalStatus.APPROVED);
         return p;
     }
 }

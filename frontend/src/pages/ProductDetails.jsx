@@ -120,6 +120,11 @@ export function ProductDetails() {
             <span className="text-sm font-medium text-slate-500">
               Brand: <span className="text-slate-800">{product.brand}</span>
             </span>
+            {product.sellerName && (
+              <span className="text-sm font-medium text-slate-500">
+                Sold by: <span className="font-semibold text-slate-800">{product.sellerName}</span>
+              </span>
+            )}
           </div>
 
           <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">

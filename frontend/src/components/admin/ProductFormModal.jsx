@@ -112,6 +112,7 @@ export function ProductFormModal({
   submitting = false,
   serverError = '',
   serverValidationErrors = {},
+  moderationNotice = '',
   onClose,
   onSubmit,
 }) {
@@ -403,6 +404,7 @@ export function ProductFormModal({
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-5 p-6">
+          {moderationNotice && <AlertBanner variant="info" message={moderationNotice} />}
           {serverError && <AlertBanner variant="error" message={serverError} />}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -584,8 +586,11 @@ export function ProductFormModal({
                     onChange={handleChange('active')}
                     className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                   />
-                  <span className="font-medium">Product is active and visible in storefront catalogue</span>
+                  <span className="font-medium">Product is active (eligible for storefront listing)</span>
                 </label>
+                <p className="mt-1 pl-6 text-xs text-slate-500">
+                  Active products remain hidden from the public storefront while moderation status is pending review or rejected.
+                </p>
               </div>
             )}
           </div>

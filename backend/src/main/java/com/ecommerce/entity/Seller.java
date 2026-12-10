@@ -22,6 +22,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -30,6 +31,7 @@ import org.hibernate.annotations.UpdateTimestamp;
  * default "ShopSphere Direct" house seller created during Phase 0 migration.
  */
 @Entity
+@BatchSize(size = 25)
 @Table(
         name = "sellers",
         uniqueConstraints = {

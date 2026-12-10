@@ -406,5 +406,26 @@ class RateLimitingFilterTest {
 
         valve.invoke(untrustedTomcatReq, new Response(new org.apache.coyote.Response()));
         assertThat(downstreamRemoteAddr.get()).isEqualTo("198.51.100.88");
+
+        // Verify seller product image upload rate limiting
+        RateLimitProperties imgProps = new RateLimitProperties(true, 60, 100, 10, 5, 15, 15, 5, 10, 2);
+        RateLimitingFilter imgFilter = new RateLimitingFilter(
+                imgProps,
+                new JsonMapper(),
+                Clock.fixed(Instant.parse("2026-12-06T00:00:00Z"), ZoneOffset.UTC)
+        );
+        for (int i = 0; i < 3; i++) {
+            MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/seller/products/77/images");
+            req.setServletPath("/api/seller/products/77/images");
+            req.setRemoteAddr("198.51.100.55");
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            imgFilter.doFilter(req, res, passThrough);
+            if (i < 2) {
+                assertThat(res.getStatus()).isEqualTo(200);
+            } else {
+                assertThat(res.getStatus()).isEqualTo(429);
+                assertThat(res.getContentAsString()).contains("Too many product image upload attempts");
+            }
+        }
     }
 }

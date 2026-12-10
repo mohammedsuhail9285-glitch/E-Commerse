@@ -229,6 +229,21 @@ public class SellerAccountService {
         return seller;
     }
 
+    /**
+     * Resolves the authenticated seller for read-only portal views while still blocking
+     * suspended sellers or deactivated user accounts.
+     */
+    public Seller requireReadableSeller(Long userId) {
+        Seller seller = loadOwnedSeller(userId);
+        if (seller.getUser() != null && !Boolean.TRUE.equals(seller.getUser().getActive())) {
+            throw new ForbiddenOperationException("Your seller account is inactive.");
+        }
+        if (seller.getApprovalStatus() == SellerApprovalStatus.SUSPENDED) {
+            throw new ForbiddenOperationException(buildNonOperationalMessage(seller));
+        }
+        return seller;
+    }
+
     private Seller loadOwnedSeller(Long userId) {
         if (userId == null) {
             throw new ForbiddenOperationException("Seller authentication is required.");

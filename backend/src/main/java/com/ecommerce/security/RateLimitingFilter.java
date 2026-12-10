@@ -132,6 +132,13 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                         "Too many KYC upload attempts. Please wait a moment and try again."
                 );
             }
+            if (isSellerProductImageUploadPath(path)) {
+                return new RateRule(
+                        "seller-product-image-upload",
+                        properties.getProductImageUploadMaxRequests(),
+                        "Too many product image upload attempts. Please wait a moment and try again."
+                );
+            }
             if ("/api/orders/lookup".equals(path)) {
                 return new RateRule(
                         "order-lookup",
@@ -155,6 +162,14 @@ public class RateLimitingFilter extends OncePerRequestFilter {
             }
         }
 
+        if (HttpMethod.PUT.matches(method) && isSellerProductImageReplacePath(path)) {
+            return new RateRule(
+                    "seller-product-image-upload",
+                    properties.getProductImageUploadMaxRequests(),
+                    "Too many product image upload attempts. Please wait a moment and try again."
+            );
+        }
+
         if (HttpMethod.GET.matches(method) && isGuestOrderGetPath(path) && !isAuthenticatedRequest()) {
             return new RateRule(
                     "order-lookup",
@@ -164,6 +179,14 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         }
 
         return null;
+    }
+
+    private static boolean isSellerProductImageUploadPath(String path) {
+        return path.startsWith("/api/seller/products/") && path.endsWith("/images");
+    }
+
+    private static boolean isSellerProductImageReplacePath(String path) {
+        return path.startsWith("/api/seller/products/") && path.contains("/images/") && !path.endsWith("/order");
     }
 
     private static boolean isClientPaymentWritePath(String path) {

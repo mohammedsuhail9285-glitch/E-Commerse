@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Ban, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  Ban,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+  XCircle,
+} from 'lucide-react';
 import {
   createProduct,
   deactivateProduct,
   deleteProductImage,
   extractApiError,
   getCategories,
-  getProducts,
   permanentlyDeleteProduct,
   reorderProductImages,
   replaceProductImage,
@@ -14,6 +23,13 @@ import {
   updateProduct,
   uploadProductImages,
 } from '../services/productService';
+import {
+  approveAdminProduct,
+  fetchAdminModerationProducts,
+  rejectAdminProduct,
+} from '../services/adminService';
+import { syncProductGallery } from '../utils/productGallerySync';
+import useEscapeKey from '../utils/useEscapeKey';
 import { formatINR } from '../utils/formatCurrency';
 import { resolvePrimaryImageUrl } from '../utils/productImages';
 import ProductImage from '../components/product/ProductImage';
@@ -24,10 +40,149 @@ import AlertBanner from '../components/common/AlertBanner';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import AdminNav from '../components/admin/AdminNav';
 import ProductFormModal from '../components/admin/ProductFormModal';
+import { ProductApprovalBadge } from '../components/seller/SellerStatusBadge';
+import {
+  SELLER_STORE_STATUS_META,
+  resolveSellerStoreStatusKey,
+} from '../services/sellerProductService';
 
-function ProductActionButtons({ product, onEdit, onDeactivate, onPermanentDelete, wrap = false }) {
+export function SellerStoreStatusBadge({ approvalStatus, active }) {
+  const statusKey = resolveSellerStoreStatusKey(approvalStatus, active);
+  const meta = statusKey ? SELLER_STORE_STATUS_META[statusKey] : null;
+  if (!meta) {
+    return null;
+  }
   return (
-    <div className={`inline-flex items-center gap-2 ${wrap ? 'flex-wrap justify-end' : ''}`}>
+    <span
+      title={meta.title}
+      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${meta.className}`}
+    >
+      {meta.label}
+    </span>
+  );
+}
+
+export function ProductRejectModal({
+  target,
+  reason,
+  submitting,
+  error,
+  onReasonChange,
+  onCancel,
+  onConfirm,
+}) {
+  useEscapeKey(Boolean(target), onCancel, submitting);
+
+  if (!target) {
+    return null;
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="reject-product-dialog-title"
+    >
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 id="reject-product-dialog-title" className="text-base font-bold text-slate-900">
+              Reject Product Listing
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {target.name} ({target.sku})
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={onCancel}
+            aria-label="Close rejection dialog"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={onConfirm} className="mt-4 space-y-4">
+          {error && <AlertBanner variant="error" message={error} />}
+          <div>
+            <label htmlFor="reject-product-reason" className="block text-sm font-medium text-slate-700">
+              Rejection Reason <span className="text-rose-500">*</span>
+            </label>
+            <textarea
+              id="reject-product-reason"
+              rows={3}
+              value={reason}
+              onChange={(event) => onReasonChange(event.target.value)}
+              placeholder="Explain what the seller needs to update (at least 5 characters)..."
+              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onCancel}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+            >
+              {submitting ? 'Rejecting...' : 'Confirm Rejection'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function ProductActionButtons({
+  product,
+  moderatingId,
+  onEdit,
+  onApprove,
+  onOpenReject,
+  onDeactivate,
+  onPermanentDelete,
+  wrap = false,
+}) {
+  const approvalStatus = product.approvalStatus;
+  const canApprove = approvalStatus === 'PENDING_REVIEW' || approvalStatus === 'REJECTED';
+  const canReject = approvalStatus === 'PENDING_REVIEW' || approvalStatus === 'APPROVED';
+  const isModerating = moderatingId === product.id;
+
+  return (
+    <div className={`inline-flex items-center gap-1.5 ${wrap ? 'flex-wrap justify-end' : ''}`}>
+      {canApprove && (
+        <button
+          type="button"
+          disabled={isModerating}
+          onClick={() => onApprove(product)}
+          className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
+        >
+          <CheckCircle2 className="h-3.5 w-3.5" />
+          Approve
+        </button>
+      )}
+      {canReject && (
+        <button
+          type="button"
+          disabled={isModerating}
+          onClick={() => onOpenReject(product)}
+          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
+        >
+          <XCircle className="h-3.5 w-3.5" />
+          Reject
+        </button>
+      )}
       <button
         type="button"
         onClick={() => onEdit(product)}
@@ -72,6 +227,7 @@ export function AdminProductsView({
   categories = [],
   searchInput = '',
   categoryFilter = 'ALL',
+  approvalFilter = 'ALL',
   statusFilter = 'ALL',
   loading = false,
   listError = '',
@@ -81,6 +237,11 @@ export function AdminProductsView({
   submitting = false,
   formError = '',
   formValidationErrors = {},
+  rejectTarget = null,
+  rejectReason = '',
+  rejectError = '',
+  moderatingId = null,
+  rejecting = false,
   deactivateTarget = null,
   deactivating = false,
   permanentDeleteTarget = null,
@@ -88,6 +249,7 @@ export function AdminProductsView({
   onSearchInputChange = () => {},
   onSearchSubmit = () => {},
   onCategoryFilterChange = () => {},
+  onApprovalFilterChange = () => {},
   onStatusFilterChange = () => {},
   onPageChange = () => {},
   onRetryLoad = () => {},
@@ -96,6 +258,11 @@ export function AdminProductsView({
   onOpenEditModal = () => {},
   onCloseModal = () => {},
   onFormSubmit = () => {},
+  onApproveProduct = () => {},
+  onOpenRejectDialog = () => {},
+  onRejectReasonChange = () => {},
+  onCancelReject = () => {},
+  onConfirmReject = () => {},
   onSelectDeactivateTarget = () => {},
   onCancelDeactivate = () => {},
   onConfirmDeactivate = () => {},
@@ -177,6 +344,18 @@ export function AdminProductsView({
           </select>
 
           <select
+            aria-label="Filter by product moderation status"
+            value={approvalFilter}
+            onChange={(event) => onApprovalFilterChange(event.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none"
+          >
+            <option value="ALL">All Reviews</option>
+            <option value="PENDING_REVIEW">Pending Review</option>
+            <option value="APPROVED">Approved</option>
+            <option value="REJECTED">Rejected</option>
+          </select>
+
+          <select
             aria-label="Filter by product status"
             value={statusFilter}
             onChange={(event) => onStatusFilterChange(event.target.value)}
@@ -207,10 +386,9 @@ export function AdminProductsView({
                 <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                   <tr>
                     <th className="px-4 py-3.5">Product</th>
-                    <th className="px-4 py-3.5">SKU</th>
+                    <th className="px-4 py-3.5">Seller &amp; SKU</th>
                     <th className="px-4 py-3.5">Category</th>
-                    <th className="px-4 py-3.5">Price</th>
-                    <th className="px-4 py-3.5">Stock</th>
+                    <th className="px-4 py-3.5">Price &amp; Stock</th>
                     <th className="px-4 py-3.5">Status</th>
                     <th className="px-4 py-3.5 text-right">Actions</th>
                   </tr>
@@ -232,36 +410,56 @@ export function AdminProductsView({
                               {product.name}
                             </div>
                             <div className="text-xs text-slate-500">{product.brand}</div>
+                            {product.approvalStatus === 'REJECTED' && product.moderationReason && (
+                              <p className="mt-1 max-w-xs text-[11px] text-rose-700">
+                                Rejected: {product.moderationReason}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3.5 font-mono text-xs text-slate-600">
-                        {product.sku}
+                      <td className="whitespace-nowrap px-4 py-3.5">
+                        <div className="text-xs font-semibold text-slate-800">
+                          {product.sellerName || 'ShopSphere Direct'}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5">
+                          <SellerStoreStatusBadge
+                            approvalStatus={product.sellerApprovalStatus}
+                            active={product.sellerActive}
+                          />
+                          <span className="font-mono text-xs text-slate-500">{product.sku}</span>
+                        </div>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-slate-700">
                         {product.category}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3.5 font-semibold text-slate-900">
-                        {formatINR(product.price)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3.5 text-slate-700">
-                        {product.stockQuantity}
+                      <td className="whitespace-nowrap px-4 py-3.5">
+                        <div className="font-semibold text-slate-900">{formatINR(product.price)}</div>
+                        <div className="text-xs text-slate-500">Stock: {product.stockQuantity}</div>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5">
-                        {product.active ? (
-                          <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-                            Active
-                          </span>
-                        ) : (
-                          <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 ring-1 ring-inset ring-slate-500/20">
-                            Inactive
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {product.approvalStatus && (
+                            <ProductApprovalBadge status={product.approvalStatus} />
+                          )}
+                          {product.active ? (
+                            <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+                              Active
+                            </span>
+                          ) : (
+                            <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 ring-1 ring-inset ring-slate-500/20">
+                              Inactive
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-right">
                         <ProductActionButtons
                           product={product}
+                          moderatingId={moderatingId}
                           onEdit={onOpenEditModal}
+                          onApprove={onApproveProduct}
+                          onOpenReject={onOpenRejectDialog}
                           onDeactivate={onSelectDeactivateTarget}
                           onPermanentDelete={onSelectPermanentDeleteTarget}
                         />
@@ -287,20 +485,35 @@ export function AdminProductsView({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="truncate font-semibold text-slate-900">{product.name}</h3>
-                      <span
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                          product.active
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {product.active ? 'Active' : 'Inactive'}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {product.approvalStatus && (
+                          <ProductApprovalBadge status={product.approvalStatus} />
+                        )}
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            product.active
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {product.active ? 'Active' : 'Inactive'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                      <span>{product.sellerName || 'ShopSphere Direct'}</span>
+                      <SellerStoreStatusBadge
+                        approvalStatus={product.sellerApprovalStatus}
+                        active={product.sellerActive}
+                      />
+                      <span>
+                        &bull; {product.brand} &bull; {product.category}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      {product.brand} &bull; {product.category}
-                    </p>
                     <p className="mt-1 font-mono text-xs text-slate-500">SKU: {product.sku}</p>
+                    {product.approvalStatus === 'REJECTED' && product.moderationReason && (
+                      <p className="mt-1 text-xs text-rose-700">Rejected: {product.moderationReason}</p>
+                    )}
                     <div className="mt-3 flex flex-col gap-3 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="text-sm font-bold text-slate-900">
                         {formatINR(product.price)}{' '}
@@ -310,7 +523,10 @@ export function AdminProductsView({
                       </div>
                       <ProductActionButtons
                         product={product}
+                        moderatingId={moderatingId}
                         onEdit={onOpenEditModal}
+                        onApprove={onApproveProduct}
+                        onOpenReject={onOpenRejectDialog}
                         onDeactivate={onSelectDeactivateTarget}
                         onPermanentDelete={onSelectPermanentDeleteTarget}
                         wrap
@@ -396,9 +612,27 @@ export function AdminProductsView({
         onConfirm={onConfirmPermanentDelete}
         onCancel={onCancelPermanentDelete}
       />
+
+      <ProductRejectModal
+        target={rejectTarget}
+        reason={rejectReason}
+        submitting={rejecting}
+        error={rejectError}
+        onReasonChange={onRejectReasonChange}
+        onCancel={onCancelReject}
+        onConfirm={onConfirmReject}
+      />
     </div>
   );
 }
+
+const ADMIN_GALLERY_HANDLERS = {
+  uploadImages: uploadProductImages,
+  replaceImage: replaceProductImage,
+  setPrimaryImage: setPrimaryProductImage,
+  reorderImages: reorderProductImages,
+  deleteImage: deleteProductImage,
+};
 
 export function AdminProducts() {
   const [productsPage, setProductsPage] = useState({
@@ -413,6 +647,7 @@ export function AdminProducts() {
   const [categories, setCategories] = useState([]);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [approvalFilter, setApprovalFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [page, setPage] = useState(0);
@@ -427,6 +662,13 @@ export function AdminProducts() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [formValidationErrors, setFormValidationErrors] = useState({});
+
+  // Moderation state
+  const [moderatingId, setModeratingId] = useState(null);
+  const [rejectTarget, setRejectTarget] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState('');
+  const [rejecting, setRejecting] = useState(false);
 
   // Confirm deactivation dialog state
   const [deactivateTarget, setDeactivateTarget] = useState(null);
@@ -457,13 +699,11 @@ export function AdminProducts() {
     setLoading(true);
     setListError('');
     try {
-      const activeParam =
-        statusFilter === 'ACTIVE' ? true : statusFilter === 'INACTIVE' ? false : undefined;
-      const data = await getProducts({
+      const data = await fetchAdminModerationProducts({
         search: debouncedSearch,
         category: categoryFilter,
-        active: activeParam,
-        includeInactive: true,
+        approvalStatus: approvalFilter,
+        active: statusFilter,
         sortBy: 'updatedAt',
         sortDir: 'desc',
         page,
@@ -476,7 +716,7 @@ export function AdminProducts() {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, categoryFilter, statusFilter, page]);
+  }, [debouncedSearch, categoryFilter, approvalFilter, statusFilter, page]);
 
   useEffect(() => {
     loadCategories();
@@ -500,118 +740,6 @@ export function AdminProducts() {
     setModalOpen(true);
   };
 
-  const applyGalleryChanges = async (savedProduct, galleryChanges) => {
-    const items = Array.isArray(galleryChanges?.items) ? galleryChanges.items : [];
-    const removedImageIds = Array.isArray(galleryChanges?.removedImageIds)
-      ? galleryChanges.removedImageIds
-      : [];
-
-    let latestProduct = savedProduct;
-    const productId = savedProduct.id;
-
-    // 1. Replace existing images that have pending replacement files
-    for (const item of items) {
-      if (item.kind === 'existing' && item.id != null && item.replacementFile) {
-        latestProduct = await replaceProductImage(productId, item.id, item.replacementFile);
-      }
-    }
-
-    // 2. Delete removed existing images
-    for (const removedId of removedImageIds) {
-      latestProduct = await deleteProductImage(productId, removedId);
-    }
-
-    // 3. Collect newly staged uploads (including any replaced legacy image)
-    const uploadEntries = [];
-    for (const item of items) {
-      const pendingFile =
-        item.kind === 'staged'
-          ? item.file
-          : item.kind === 'legacy' && item.replacementFile
-            ? item.replacementFile
-            : null;
-      if (pendingFile) {
-        uploadEntries.push({ clientKey: item.clientKey, file: pendingFile });
-      }
-    }
-
-    const uploadedIdByClientKey = new Map();
-    if (uploadEntries.length > 0) {
-      const priorIds = new Set(
-        (latestProduct.images || []).filter((img) => img.id != null).map((img) => img.id)
-      );
-      latestProduct = await uploadProductImages(
-        productId,
-        uploadEntries.map((entry) => entry.file),
-        null
-      );
-      const newlyCreated = (latestProduct.images || []).filter(
-        (img) => img.id != null && !priorIds.has(img.id)
-      );
-      uploadEntries.forEach((entry, index) => {
-        if (newlyCreated[index]?.id != null) {
-          uploadedIdByClientKey.set(entry.clientKey, newlyCreated[index].id);
-        }
-      });
-    }
-
-    // 4. Resolve ordered DB IDs across existing, uploaded, and materialized legacy items
-    const assignedLegacyIds = new Set();
-    const resolvedIdByClientKey = new Map();
-    const serverImages = latestProduct.images || [];
-
-    for (const item of items) {
-      if (item.kind === 'existing' && item.id != null) {
-        resolvedIdByClientKey.set(item.clientKey, item.id);
-        assignedLegacyIds.add(item.id);
-      } else if (uploadedIdByClientKey.has(item.clientKey)) {
-        const createdId = uploadedIdByClientKey.get(item.clientKey);
-        resolvedIdByClientKey.set(item.clientKey, createdId);
-        assignedLegacyIds.add(createdId);
-      } else if (item.kind === 'legacy' && !item.replacementFile) {
-        const matched = serverImages.find(
-          (img) =>
-            img.id != null &&
-            !assignedLegacyIds.has(img.id) &&
-            img.imageUrl === item.previewUrl
-        );
-        if (matched) {
-          resolvedIdByClientKey.set(item.clientKey, matched.id);
-          assignedLegacyIds.add(matched.id);
-        }
-      }
-    }
-
-    const orderedIds = items
-      .map((item) => resolvedIdByClientKey.get(item.clientKey))
-      .filter((id) => id != null);
-
-    if (orderedIds.length > 1) {
-      const currentOrder = serverImages.map((img) => img.id).filter((id) => id != null);
-      const orderChanged =
-        orderedIds.length === currentOrder.length &&
-        orderedIds.some((id, idx) => id !== currentOrder[idx]);
-      if (orderChanged) {
-        latestProduct = await reorderProductImages(productId, orderedIds);
-      }
-    }
-
-    // 5. Ensure chosen primary image matches the admin's selection
-    const desiredPrimaryItem = items.find((item) => item.isPrimary) || items[0];
-    const desiredPrimaryId = desiredPrimaryItem
-      ? resolvedIdByClientKey.get(desiredPrimaryItem.clientKey)
-      : null;
-
-    if (desiredPrimaryId != null) {
-      const currentPrimary = (latestProduct.images || []).find((img) => img.primary);
-      if (!currentPrimary || currentPrimary.id !== desiredPrimaryId) {
-        latestProduct = await setPrimaryProductImage(productId, desiredPrimaryId);
-      }
-    }
-
-    return latestProduct;
-  };
-
   const handleFormSubmit = async (payload, galleryChanges) => {
     setSubmitting(true);
     setFormError('');
@@ -623,7 +751,11 @@ export function AdminProducts() {
         ? await updateProduct(editingProduct.id, payload)
         : await createProduct(payload);
 
-      const finalProduct = await applyGalleryChanges(savedProduct, galleryChanges);
+      const finalProduct = await syncProductGallery(
+        savedProduct,
+        galleryChanges,
+        ADMIN_GALLERY_HANDLERS
+      );
 
       setFeedback({
         variant: 'success',
@@ -648,6 +780,55 @@ export function AdminProducts() {
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleApproveProduct = async (product) => {
+    setModeratingId(product.id);
+    try {
+      const approved = await approveAdminProduct(product.id);
+      setFeedback({
+        variant: 'success',
+        message: `Approved "${approved.name}" (${approved.sku}) for storefront listing.`,
+      });
+      await loadProducts();
+    } catch (err) {
+      const parsed = extractApiError(err, 'Unable to approve product.');
+      setFeedback({ variant: 'error', message: parsed.message });
+    } finally {
+      setModeratingId(null);
+    }
+  };
+
+  const handleOpenRejectDialog = (product) => {
+    setRejectTarget(product);
+    setRejectReason('');
+    setRejectError('');
+  };
+
+  const handleConfirmReject = async (event) => {
+    event.preventDefault();
+    if (!rejectTarget) return;
+    if (rejectReason.trim().length < 5) {
+      setRejectError('Please provide a rejection reason (at least 5 characters).');
+      return;
+    }
+    setRejecting(true);
+    setRejectError('');
+    try {
+      const rejected = await rejectAdminProduct(rejectTarget.id, rejectReason);
+      setFeedback({
+        variant: 'success',
+        message: `Rejected "${rejected.name}" (${rejected.sku}) and notified the seller.`,
+      });
+      setRejectTarget(null);
+      setRejectReason('');
+      await loadProducts();
+    } catch (err) {
+      const parsed = extractApiError(err, 'Unable to reject product.');
+      setRejectError(parsed.validationErrors?.reason || parsed.message);
+    } finally {
+      setRejecting(false);
     }
   };
 
@@ -705,6 +886,7 @@ export function AdminProducts() {
       categories={categories}
       searchInput={searchInput}
       categoryFilter={categoryFilter}
+      approvalFilter={approvalFilter}
       statusFilter={statusFilter}
       loading={loading}
       listError={listError}
@@ -714,6 +896,11 @@ export function AdminProducts() {
       submitting={submitting}
       formError={formError}
       formValidationErrors={formValidationErrors}
+      rejectTarget={rejectTarget}
+      rejectReason={rejectReason}
+      rejectError={rejectError}
+      moderatingId={moderatingId}
+      rejecting={rejecting}
       deactivateTarget={deactivateTarget}
       deactivating={deactivating}
       permanentDeleteTarget={permanentDeleteTarget}
@@ -727,6 +914,10 @@ export function AdminProducts() {
         setCategoryFilter(val);
         setPage(0);
       }}
+      onApprovalFilterChange={(val) => {
+        setApprovalFilter(val);
+        setPage(0);
+      }}
       onStatusFilterChange={(val) => {
         setStatusFilter(val);
         setPage(0);
@@ -738,6 +929,11 @@ export function AdminProducts() {
       onOpenEditModal={openEditModal}
       onCloseModal={() => !submitting && setModalOpen(false)}
       onFormSubmit={handleFormSubmit}
+      onApproveProduct={handleApproveProduct}
+      onOpenRejectDialog={handleOpenRejectDialog}
+      onRejectReasonChange={setRejectReason}
+      onCancelReject={() => !rejecting && setRejectTarget(null)}
+      onConfirmReject={handleConfirmReject}
       onSelectDeactivateTarget={setDeactivateTarget}
       onCancelDeactivate={() => !deactivating && setDeactivateTarget(null)}
       onConfirmDeactivate={handleConfirmDeactivate}

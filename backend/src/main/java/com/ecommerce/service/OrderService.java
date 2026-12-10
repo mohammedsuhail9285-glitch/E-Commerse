@@ -11,6 +11,7 @@ import com.ecommerce.entity.Payment;
 import com.ecommerce.entity.PaymentMethod;
 import com.ecommerce.entity.PaymentStatus;
 import com.ecommerce.entity.Product;
+import com.ecommerce.entity.ProductApprovalStatus;
 import com.ecommerce.entity.Role;
 import com.ecommerce.entity.User;
 import com.ecommerce.exception.BadRequestException;
@@ -211,6 +212,16 @@ public class OrderService {
             if (!Boolean.TRUE.equals(product.getActive())) {
                 throw new BadRequestException(
                         "Product '" + product.getName() + "' is inactive and cannot be ordered."
+                );
+            }
+            if (product.getApprovalStatus() != ProductApprovalStatus.APPROVED) {
+                throw new BadRequestException(
+                        "Product '" + product.getName() + "' is pending review or not approved for purchase."
+                );
+            }
+            if (product.getSeller() == null || !product.getSeller().isOperational()) {
+                throw new BadRequestException(
+                        "Seller for product '" + product.getName() + "' is currently unavailable and cannot fulfill orders."
                 );
             }
 

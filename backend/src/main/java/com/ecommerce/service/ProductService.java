@@ -5,7 +5,9 @@ import com.ecommerce.dto.ProductPermanentDeleteResponse;
 import com.ecommerce.dto.ProductRequest;
 import com.ecommerce.dto.ProductResponse;
 import com.ecommerce.entity.Product;
+import com.ecommerce.entity.ProductApprovalStatus;
 import com.ecommerce.entity.ProductImage;
+import com.ecommerce.entity.SellerApprovalStatus;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.DuplicateResourceException;
 import com.ecommerce.exception.ResourceInUseException;
@@ -14,8 +16,13 @@ import com.ecommerce.mapper.ProductMapper;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
 import com.ecommerce.repository.SellerRepository;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -37,7 +44,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Business logic for managing products, search, filtering, sorting, and soft deactivation.
+ * Business logic for managing public storefront products, search/filtering, and admin catalog operations.
  */
 @Service
 @Transactional(readOnly = true)
@@ -114,44 +121,9 @@ public class ProductService {
             int page,
             int size
     ) {
-        if (page < 0) {
-            throw new BadRequestException("Page index must not be negative.");
-        }
-        if (size < 1 || size > MAX_PAGE_SIZE) {
-            throw new BadRequestException("Page size must be between 1 and " + MAX_PAGE_SIZE + ".");
-        }
-        if (search != null && search.trim().length() > MAX_SEARCH_LENGTH) {
-            throw new BadRequestException("Search query must not exceed " + MAX_SEARCH_LENGTH + " characters.");
-        }
-        if (category != null && category.trim().length() > MAX_CATEGORY_LENGTH) {
-            throw new BadRequestException("Category filter must not exceed " + MAX_CATEGORY_LENGTH + " characters.");
-        }
-        if (minPrice != null && minPrice.compareTo(BigDecimal.ZERO) < 0) {
-            throw new BadRequestException("Minimum price cannot be negative.");
-        }
-        if (maxPrice != null && maxPrice.compareTo(BigDecimal.ZERO) < 0) {
-            throw new BadRequestException("Maximum price cannot be negative.");
-        }
-        if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
-            throw new BadRequestException("Minimum price cannot exceed maximum price.");
-        }
-
-        String resolvedSortField = (sortBy == null || sortBy.isBlank()) ? "createdAt" : sortBy.trim();
-        if (!ALLOWED_SORT_FIELDS.contains(resolvedSortField)) {
-            throw new BadRequestException("Unsupported sortBy field: " + resolvedSortField);
-        }
-
-        Sort.Direction direction = "asc".equalsIgnoreCase(sortDir)
-                ? Sort.Direction.ASC
-                : ("desc".equalsIgnoreCase(sortDir) || sortDir == null || sortDir.isBlank())
-                        ? Sort.Direction.DESC
-                        : throwInvalidDirection(sortDir);
-
-        Sort sort = "featured".equals(resolvedSortField)
-                ? Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.ASC, "id"))
-                : Sort.by(direction, resolvedSortField).and(Sort.by(Sort.Direction.ASC, "id"));
-
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = buildValidatedPageable(
+                search, category, minPrice, maxPrice, sortBy, sortDir, page, size
+        );
         Specification<Product> spec = buildFilterSpecification(
                 search, category, minPrice, maxPrice, activeFilter, includeInactive
         );
@@ -163,18 +135,19 @@ public class ProductService {
     }
 
     /**
-     * Retrieves a single product by ID. Inactive products are hidden unless includeInactive is true.
+     * Retrieves a single product by ID. Hidden, unapproved, or non-operational-seller products
+     * remain inaccessible to the public unless includeInactive (admin scope) is true.
      */
     public ProductResponse getProductById(Long id, boolean includeInactive) {
         Product product = findProductOrThrow(id);
-        if (!includeInactive && !Boolean.TRUE.equals(product.getActive())) {
+        if (!includeInactive && !product.isStorefrontVisible()) {
             throw new ResourceNotFoundException("Product not found with id: " + id);
         }
         return ProductMapper.toResponse(product);
     }
 
     /**
-     * Retrieves active products for a bounded list of IDs in a single batch query.
+     * Retrieves live, approved, operational-seller products for a bounded list of IDs in a single batch query.
      */
     public List<ProductResponse> getProductsByIds(Collection<Long> ids) {
         if (ids == null || ids.isEmpty()) {
@@ -193,7 +166,8 @@ public class ProductService {
             throw new BadRequestException("Cannot fetch more than " + MAX_PAGE_SIZE + " products in one batch.");
         }
 
-        Map<Long, ProductResponse> byId = productRepository.findByIdInAndActiveTrue(uniqueIds).stream()
+        Map<Long, ProductResponse> byId = productRepository.findStorefrontVisibleByIdIn(uniqueIds).stream()
+                .filter(Product::isStorefrontVisible)
                 .collect(Collectors.toMap(Product::getId, ProductMapper::toResponse, (first, second) -> first));
 
         List<ProductResponse> ordered = new ArrayList<>(byId.size());
@@ -207,13 +181,13 @@ public class ProductService {
     }
 
     /**
-     * Creates a new product after enforcing normalized SKU uniqueness.
+     * Creates a new house-seller product as an administrator after enforcing normalized SKU uniqueness.
      */
     @Transactional
     public ProductResponse createProduct(ProductRequest request) {
         String normalizedSku = ProductMapper.normalizeSku(request.sku());
         if (productRepository.existsBySkuIgnoreCase(normalizedSku)) {
-            throw new DuplicateResourceException("A product with SKU '" + normalizedSku + "' already exists.");
+            throw duplicateSkuException(normalizedSku);
         }
 
         Product product = new Product();
@@ -221,23 +195,36 @@ public class ProductService {
         if (sellerRepository != null) {
             product.setSeller(sellerRepository.resolveDefaultHouseSeller());
         }
-        Product saved = productRepository.save(product);
+        product.setApprovalStatus(ProductApprovalStatus.APPROVED);
+        product.setModeratedAt(Instant.now());
+
+        Product saved;
+        try {
+            saved = productRepository.save(product);
+        } catch (DataIntegrityViolationException ex) {
+            throw duplicateSkuException(normalizedSku, ex);
+        }
         return ProductMapper.toResponse(saved);
     }
 
     /**
-     * Updates an existing product after validating SKU uniqueness against other products.
+     * Updates an existing product as an administrator after validating SKU uniqueness.
      */
     @Transactional
     public ProductResponse updateProduct(Long id, ProductRequest request) {
         Product existing = findProductOrThrow(id);
         String normalizedSku = ProductMapper.normalizeSku(request.sku());
         if (productRepository.existsBySkuIgnoreCaseAndIdNot(normalizedSku, id)) {
-            throw new DuplicateResourceException("A product with SKU '" + normalizedSku + "' already exists.");
+            throw duplicateSkuException(normalizedSku);
         }
 
         ProductMapper.applyRequest(request, existing, false);
-        Product updated = productRepository.save(existing);
+        Product updated;
+        try {
+            updated = productRepository.save(existing);
+        } catch (DataIntegrityViolationException ex) {
+            throw duplicateSkuException(normalizedSku, ex);
+        }
         return ProductMapper.toResponse(updated);
     }
 
@@ -264,6 +251,30 @@ public class ProductService {
         Product existing = productRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id));
 
+        return deleteUnreferencedProductAndAssets(
+                existing,
+                orderRepository,
+                productRepository,
+                imageStorageGateway
+        );
+    }
+
+    /**
+     * Lists distinct product categories ordered alphabetically.
+     */
+    public List<String> getCategories(boolean includeInactive) {
+        return includeInactive
+                ? productRepository.findAllDistinctCategories()
+                : productRepository.findDistinctActiveCategories();
+    }
+
+    static ProductPermanentDeleteResponse deleteUnreferencedProductAndAssets(
+            Product existing,
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            ImageStorageGateway imageStorageGateway
+    ) {
+        Long id = existing.getId();
         if (orderRepository.countOrderItemReferences(id) > 0) {
             throw new ResourceInUseException(buildOrderReferenceConflictMessage(existing));
         }
@@ -301,18 +312,96 @@ public class ProductService {
         );
     }
 
+    static Pageable buildValidatedPageable(
+            String search,
+            String category,
+            BigDecimal minPrice,
+            BigDecimal maxPrice,
+            String sortBy,
+            String sortDir,
+            int page,
+            int size
+    ) {
+        if (page < 0) {
+            throw new BadRequestException("Page index must not be negative.");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw new BadRequestException("Page size must be between 1 and " + MAX_PAGE_SIZE + ".");
+        }
+        if (search != null && search.trim().length() > MAX_SEARCH_LENGTH) {
+            throw new BadRequestException("Search query must not exceed " + MAX_SEARCH_LENGTH + " characters.");
+        }
+        if (category != null && category.trim().length() > MAX_CATEGORY_LENGTH) {
+            throw new BadRequestException("Category filter must not exceed " + MAX_CATEGORY_LENGTH + " characters.");
+        }
+        if (minPrice != null && minPrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BadRequestException("Minimum price cannot be negative.");
+        }
+        if (maxPrice != null && maxPrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BadRequestException("Maximum price cannot be negative.");
+        }
+        if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
+            throw new BadRequestException("Minimum price cannot exceed maximum price.");
+        }
+
+        String resolvedSortField = (sortBy == null || sortBy.isBlank()) ? "createdAt" : sortBy.trim();
+        if (!ALLOWED_SORT_FIELDS.contains(resolvedSortField)) {
+            throw new BadRequestException("Unsupported sortBy field: " + resolvedSortField);
+        }
+
+        Sort.Direction direction = "asc".equalsIgnoreCase(sortDir)
+                ? Sort.Direction.ASC
+                : ("desc".equalsIgnoreCase(sortDir) || sortDir == null || sortDir.isBlank())
+                        ? Sort.Direction.DESC
+                        : throwInvalidDirection(sortDir);
+
+        Sort sort = "featured".equals(resolvedSortField)
+                ? Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.ASC, "id"))
+                : Sort.by(direction, resolvedSortField).and(Sort.by(Sort.Direction.ASC, "id"));
+
+        return PageRequest.of(page, size, sort);
+    }
+
+    static void addSearchAndCategoryPredicates(
+            Root<Product> root,
+            CriteriaBuilder cb,
+            List<Predicate> predicates,
+            String search,
+            String category
+    ) {
+        if (category != null && !category.isBlank() && !"ALL".equalsIgnoreCase(category.trim())) {
+            predicates.add(
+                    cb.equal(cb.lower(root.get("category")), category.trim().toLowerCase(Locale.ROOT))
+            );
+        }
+
+        if (search != null && !search.isBlank()) {
+            String pattern = "%" + escapeLikePattern(search.trim().toLowerCase(Locale.ROOT)) + "%";
+            Predicate nameMatch = cb.like(cb.lower(root.get("name")), pattern, '\\');
+            Predicate descriptionMatch = cb.like(cb.lower(root.get("description")), pattern, '\\');
+            Predicate brandMatch = cb.like(cb.lower(root.get("brand")), pattern, '\\');
+            Predicate skuMatch = cb.like(cb.lower(root.get("sku")), pattern, '\\');
+            Predicate categoryMatch = cb.like(cb.lower(root.get("category")), pattern, '\\');
+            predicates.add(cb.or(nameMatch, descriptionMatch, brandMatch, skuMatch, categoryMatch));
+        }
+    }
+
+    static DuplicateResourceException duplicateSkuException(String normalizedSku) {
+        return new DuplicateResourceException(
+                "A product with SKU '" + normalizedSku + "' already exists. Please choose a unique SKU."
+        );
+    }
+
+    static DuplicateResourceException duplicateSkuException(String normalizedSku, Throwable cause) {
+        return new DuplicateResourceException(
+                "A product with SKU '" + normalizedSku + "' already exists. Please choose a unique SKU.",
+                cause
+        );
+    }
+
     private static String buildOrderReferenceConflictMessage(Product existing) {
         return "Cannot permanently delete \"" + existing.getName() + "\" (" + existing.getSku()
                 + ") because it is referenced by existing customer orders. Deactivate the product instead to hide it from the catalogue while preserving order history.";
-    }
-
-    /**
-     * Lists distinct product categories ordered alphabetically.
-     */
-    public List<String> getCategories(boolean includeInactive) {
-        return includeInactive
-                ? productRepository.findAllDistinctCategories()
-                : productRepository.findDistinctActiveCategories();
     }
 
     private Product findProductOrThrow(Long id) {
@@ -333,15 +422,17 @@ public class ProductService {
 
             if (!includeInactive) {
                 predicates.add(cb.isTrue(root.get("active")));
+                predicates.add(cb.equal(root.get("approvalStatus"), ProductApprovalStatus.APPROVED));
+                Join<Object, Object> seller = root.join("seller", JoinType.INNER);
+                predicates.add(cb.equal(seller.get("approvalStatus"), SellerApprovalStatus.APPROVED));
+                predicates.add(cb.isTrue(seller.get("active")));
+                Join<Object, Object> sellerUser = seller.join("user", JoinType.LEFT);
+                predicates.add(cb.or(cb.isNull(sellerUser.get("id")), cb.isTrue(sellerUser.get("active"))));
             } else if (activeFilter != null) {
                 predicates.add(cb.equal(root.get("active"), activeFilter));
             }
 
-            if (category != null && !category.isBlank() && !"ALL".equalsIgnoreCase(category.trim())) {
-                predicates.add(
-                        cb.equal(cb.lower(root.get("category")), category.trim().toLowerCase(Locale.ROOT))
-                );
-            }
+            addSearchAndCategoryPredicates(root, cb, predicates, search, category);
 
             if (minPrice != null) {
                 predicates.add(cb.greaterThanOrEqualTo(root.get("price"), minPrice));
@@ -349,16 +440,6 @@ public class ProductService {
 
             if (maxPrice != null) {
                 predicates.add(cb.lessThanOrEqualTo(root.get("price"), maxPrice));
-            }
-
-            if (search != null && !search.isBlank()) {
-                String pattern = "%" + escapeLikePattern(search.trim().toLowerCase(Locale.ROOT)) + "%";
-                Predicate nameMatch = cb.like(cb.lower(root.get("name")), pattern, '\\');
-                Predicate descriptionMatch = cb.like(cb.lower(root.get("description")), pattern, '\\');
-                Predicate brandMatch = cb.like(cb.lower(root.get("brand")), pattern, '\\');
-                Predicate skuMatch = cb.like(cb.lower(root.get("sku")), pattern, '\\');
-                Predicate categoryMatch = cb.like(cb.lower(root.get("category")), pattern, '\\');
-                predicates.add(cb.or(nameMatch, descriptionMatch, brandMatch, skuMatch, categoryMatch));
             }
 
             return cb.and(predicates.toArray(Predicate[]::new));

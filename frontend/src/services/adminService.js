@@ -305,6 +305,63 @@ export async function verifyAdminSellerKyc(sellerId, docId, { status, reviewNote
   return response.data;
 }
 
+export const PRODUCT_APPROVAL_FILTER_OPTIONS = [
+  'PENDING_REVIEW',
+  'APPROVED',
+  'REJECTED',
+];
+
+export async function fetchAdminModerationProducts({
+  search = '',
+  category = 'ALL',
+  sellerId,
+  approvalStatus = 'ALL',
+  active = 'ALL',
+  sortBy = 'updatedAt',
+  sortDir = 'desc',
+  page = 0,
+  size = 15,
+} = {}) {
+  const params = {
+    sortBy,
+    sortDir,
+    page,
+    size,
+  };
+  const trimmedSearch = search.trim();
+  if (trimmedSearch) {
+    params.search = trimmedSearch;
+  }
+  if (category && category !== 'ALL') {
+    params.category = category;
+  }
+  if (sellerId != null && sellerId !== '') {
+    params.sellerId = sellerId;
+  }
+  if (approvalStatus && approvalStatus !== 'ALL') {
+    params.approvalStatus = approvalStatus;
+  }
+  if (active === 'ACTIVE' || active === true) {
+    params.active = true;
+  } else if (active === 'INACTIVE' || active === false) {
+    params.active = false;
+  }
+  const response = await api.get('/admin/products', { params });
+  return response.data;
+}
+
+export async function approveAdminProduct(productId) {
+  const response = await api.patch(`/admin/products/${encodeURIComponent(productId)}/approve`, {});
+  return response.data;
+}
+
+export async function rejectAdminProduct(productId, reason) {
+  const response = await api.patch(`/admin/products/${encodeURIComponent(productId)}/reject`, {
+    reason: reason.trim(),
+  });
+  return response.data;
+}
+
 export async function fetchAdminSellerKycBlob(sellerId, docId) {
   const response = await api.get(`/admin/sellers/${sellerId}/kyc/${docId}/view`, {
     responseType: 'blob',

@@ -99,16 +99,18 @@ class FlywayMigrationAndBackfillTest {
                     .load();
 
             var firstRun = flyway.migrate();
-            assertThat(firstRun.migrationsExecuted).isEqualTo(2);
+            assertThat(firstRun.migrationsExecuted).isEqualTo(3);
 
             MigrationInfo[] applied = flyway.info().applied();
-            assertThat(applied).hasSize(3);
+            assertThat(applied).hasSize(4);
             assertThat(applied[0].getVersion().getVersion()).isEqualTo("1");
             assertThat(applied[0].getType()).isEqualTo(CoreMigrationType.BASELINE);
             assertThat(applied[1].getVersion().getVersion()).isEqualTo("2");
             assertThat(applied[1].getType()).isEqualTo(CoreMigrationType.SQL);
             assertThat(applied[2].getVersion().getVersion()).isEqualTo("3");
             assertThat(applied[2].getType()).isEqualTo(CoreMigrationType.SQL);
+            assertThat(applied[3].getVersion().getVersion()).isEqualTo("4");
+            assertThat(applied[3].getType()).isEqualTo(CoreMigrationType.SQL);
 
             Long defaultSellerId;
             try (PreparedStatement ps = conn.prepareStatement(
@@ -133,7 +135,7 @@ class FlywayMigrationAndBackfillTest {
             }
 
             try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT id, sku, stock_quantity, active, seller_id FROM products ORDER BY id ASC"
+                    "SELECT id, sku, stock_quantity, active, seller_id, approval_status FROM products ORDER BY id ASC"
             ); ResultSet rs = ps.executeQuery()) {
                 assertThat(rs.next()).isTrue();
                 assertThat(rs.getLong("id")).isEqualTo(101L);
@@ -141,6 +143,7 @@ class FlywayMigrationAndBackfillTest {
                 assertThat(rs.getInt("stock_quantity")).isEqualTo(12);
                 assertThat(rs.getBoolean("active")).isTrue();
                 assertThat(rs.getLong("seller_id")).isEqualTo(defaultSellerId);
+                assertThat(rs.getString("approval_status")).isEqualTo("APPROVED");
 
                 assertThat(rs.next()).isTrue();
                 assertThat(rs.getLong("id")).isEqualTo(102L);
@@ -148,6 +151,7 @@ class FlywayMigrationAndBackfillTest {
                 assertThat(rs.getInt("stock_quantity")).isEqualTo(0);
                 assertThat(rs.getBoolean("active")).isFalse();
                 assertThat(rs.getLong("seller_id")).isEqualTo(defaultSellerId);
+                assertThat(rs.getString("approval_status")).isEqualTo("APPROVED");
                 assertThat(rs.next()).isFalse();
             }
 

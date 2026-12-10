@@ -1,8 +1,11 @@
 package com.ecommerce.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.ForeignKey;
 import jakarta.persistence.GeneratedValue;
@@ -42,7 +45,10 @@ import org.hibernate.annotations.UpdateTimestamp;
                 @Index(name = "idx_products_name", columnList = "name"),
                 @Index(name = "idx_products_price", columnList = "price"),
                 @Index(name = "idx_products_seller_id", columnList = "seller_id"),
-                @Index(name = "idx_products_seller_active", columnList = "seller_id, active")
+                @Index(name = "idx_products_seller_active", columnList = "seller_id, active"),
+                @Index(name = "idx_products_approval_active", columnList = "approval_status, active"),
+                @Index(name = "idx_products_seller_approval_active", columnList = "seller_id, approval_status, active"),
+                @Index(name = "idx_products_moderated_by_admin", columnList = "moderated_by_admin_id")
         }
 )
 public class Product {
@@ -97,6 +103,25 @@ public class Product {
 
     @Column(nullable = false)
     private Boolean active = Boolean.TRUE;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "approval_status", nullable = false, length = 32)
+    private ProductApprovalStatus approvalStatus = ProductApprovalStatus.APPROVED;
+
+    @Size(max = 500, message = "Moderation reason must not exceed 500 characters")
+    @Column(name = "moderation_reason", length = 500)
+    private String moderationReason;
+
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY, optional = true)
+    @JoinColumn(name = "moderated_by_admin_id", nullable = true, foreignKey = @ForeignKey(name = "fk_products_moderated_by_admin"))
+    private User moderatedByAdmin;
+
+    @Column(name = "moderated_at")
+    private Instant moderatedAt;
+
+    @Column(name = "submitted_for_review_at")
+    private Instant submittedForReviewAt;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -200,6 +225,64 @@ public class Product {
 
     public void setActive(Boolean active) {
         this.active = active;
+    }
+
+    public ProductApprovalStatus getApprovalStatus() {
+        return approvalStatus;
+    }
+
+    public void setApprovalStatus(ProductApprovalStatus approvalStatus) {
+        this.approvalStatus = approvalStatus;
+    }
+
+    public String getModerationReason() {
+        return moderationReason;
+    }
+
+    public void setModerationReason(String moderationReason) {
+        this.moderationReason = moderationReason;
+    }
+
+    public User getModeratedByAdmin() {
+        return moderatedByAdmin;
+    }
+
+    public void setModeratedByAdmin(User moderatedByAdmin) {
+        this.moderatedByAdmin = moderatedByAdmin;
+    }
+
+    public Instant getModeratedAt() {
+        return moderatedAt;
+    }
+
+    public void setModeratedAt(Instant moderatedAt) {
+        this.moderatedAt = moderatedAt;
+    }
+
+    public Instant getSubmittedForReviewAt() {
+        return submittedForReviewAt;
+    }
+
+    public void setSubmittedForReviewAt(Instant submittedForReviewAt) {
+        this.submittedForReviewAt = submittedForReviewAt;
+    }
+
+    public boolean isStorefrontVisible() {
+        return Boolean.TRUE.equals(active)
+                && approvalStatus == ProductApprovalStatus.APPROVED
+                && seller != null
+                && seller.isOperational();
+    }
+
+    /**
+     * Marks a product for admin moderation review while clearing prior review outcome fields.
+     */
+    public void markPendingReview(Instant submittedAt) {
+        this.approvalStatus = ProductApprovalStatus.PENDING_REVIEW;
+        this.moderationReason = null;
+        this.moderatedByAdmin = null;
+        this.moderatedAt = null;
+        this.submittedForReviewAt = submittedAt != null ? submittedAt : Instant.now();
     }
 
     public Instant getCreatedAt() {

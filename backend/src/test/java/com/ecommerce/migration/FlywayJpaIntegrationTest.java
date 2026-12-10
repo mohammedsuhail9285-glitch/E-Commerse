@@ -1,17 +1,32 @@
 package com.ecommerce.migration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ecommerce.dto.CreateOrderRequest;
+import com.ecommerce.dto.OrderItemRequest;
 import com.ecommerce.dto.ProductRequest;
 import com.ecommerce.dto.ProductResponse;
+import com.ecommerce.dto.SellerProductDashboardStatsResponse;
+import com.ecommerce.dto.SellerProductResponse;
+import com.ecommerce.dto.ShippingAddressRequest;
 import com.ecommerce.entity.BusinessType;
 import com.ecommerce.entity.Product;
+import com.ecommerce.entity.ProductApprovalStatus;
+import com.ecommerce.entity.Role;
 import com.ecommerce.entity.Seller;
 import com.ecommerce.entity.SellerApprovalStatus;
+import com.ecommerce.entity.User;
+import com.ecommerce.exception.BadRequestException;
+import com.ecommerce.exception.ResourceNotFoundException;
 import com.ecommerce.repository.ProductRepository;
 import com.ecommerce.repository.SellerKycDocumentRepository;
 import com.ecommerce.repository.SellerRepository;
+import com.ecommerce.repository.UserRepository;
+import com.ecommerce.service.AdminProductModerationService;
+import com.ecommerce.service.OrderService;
 import com.ecommerce.service.ProductService;
+import com.ecommerce.service.SellerProductService;
 import java.math.BigDecimal;
 import java.util.List;
 import org.flywaydb.core.Flyway;
@@ -55,9 +70,21 @@ class FlywayJpaIntegrationTest {
     @Autowired
     private ProductService productService;
 
+    @Autowired
+    private SellerProductService sellerProductService;
+
+    @Autowired
+    private AdminProductModerationService adminProductModerationService;
+
+    @Autowired
+    private OrderService orderService;
+
+    @Autowired
+    private UserRepository userRepository;
+
     @Test
-    void freshDatabaseRunsV1ToV3ValidatesJpaSchemaAndAssociatesSeededAndCreatedProducts() {
-        assertThat(flyway.info().applied()).hasSize(3);
+    void freshDatabaseRunsV1ToV4ValidatesJpaSchemaAndEnforcesMultiSellerModerationEndToEnd() {
+        assertThat(flyway.info().applied()).hasSize(4);
 
         Seller defaultSeller = sellerRepository.resolveDefaultHouseSeller();
         assertThat(defaultSeller.getShopName()).isEqualTo("ShopSphere Direct");
@@ -90,8 +117,135 @@ class FlywayJpaIntegrationTest {
                 true
         ));
         assertThat(created.id()).isNotNull();
+        assertThat(created.sellerName()).isEqualTo("ShopSphere Direct");
 
-        Product persisted = productRepository.findById(created.id()).orElseThrow();
+        Product persisted = productRepository.findWithSellerById(created.id()).orElseThrow();
         assertThat(persisted.getSeller().getId()).isEqualTo(defaultSeller.getId());
+        assertThat(persisted.getApprovalStatus()).isEqualTo(ProductApprovalStatus.APPROVED);
+        assertThat(persisted.isStorefrontVisible()).isTrue();
+
+        // Multi-seller end-to-end check: create approved vendor + admin user
+        User adminUser = new User();
+        adminUser.setFullName("Moderation Admin");
+        adminUser.setEmail("mod-admin@shopsphere.test");
+        adminUser.setPasswordHash("hashed");
+        adminUser.setRole(Role.ADMIN);
+        adminUser.setActive(true);
+        userRepository.saveAndFlush(adminUser);
+
+        User vendorUser = new User();
+        vendorUser.setFullName("Meera Sundaram");
+        vendorUser.setEmail("meera-vendor@shopsphere.test");
+        vendorUser.setPasswordHash("hashed");
+        vendorUser.setRole(Role.SELLER);
+        vendorUser.setActive(true);
+        vendorUser = userRepository.saveAndFlush(vendorUser);
+
+        Seller vendor = new Seller();
+        vendor.setUser(vendorUser);
+        vendor.setOwnerName("Meera Sundaram");
+        vendor.setShopName("Pollachi Organics");
+        vendor.setSlug("pollachi-organics");
+        vendor.setBusinessName("Pollachi Organics Prop");
+        vendor.setBusinessType(BusinessType.PROPRIETORSHIP);
+        vendor.setCity("Pollachi");
+        vendor.setState("Tamil Nadu");
+        vendor.setServiceCities("Pollachi, Coimbatore");
+        vendor.setApprovalStatus(SellerApprovalStatus.APPROVED);
+        vendor.setActive(true);
+        vendor.setHouseSeller(false);
+        vendor = sellerRepository.saveAndFlush(vendor);
+
+        SellerProductResponse sellerItem = sellerProductService.createSellerProduct(vendorUser.getId(), new ProductRequest(
+                "Pollachi Wood Pressed Oil",
+                "Pure sesame and coconut oil blend",
+                new BigDecimal("650.00"),
+                "Organic Grocery",
+                "Pollachi Organics",
+                "POL-ORG-01",
+                "https://res.cloudinary.com/demo/image/upload/v1/oil.jpg",
+                8,
+                true
+        ));
+        assertThat(sellerItem.approvalStatus()).isEqualTo(ProductApprovalStatus.PENDING_REVIEW);
+
+        // Pending product must NOT appear in storefront queries, batch, categories, or checkout
+        Long itemId = sellerItem.id();
+        assertThatThrownBy(() -> productService.getProductById(itemId, false))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThat(productService.getProductsByIds(List.of(itemId))).isEmpty();
+        assertThat(productService.getCategories(false)).doesNotContain("Organic Grocery");
+        assertThat(productService.getProducts("POL-ORG-01", null, null, null, null, false, "createdAt", "desc", 0, 12).content())
+                .isEmpty();
+
+        CreateOrderRequest checkoutReq = new CreateOrderRequest(
+                null,
+                "Customer",
+                "cust@shopsphere.test",
+                "9876543210",
+                new ShippingAddressRequest("10 Main Rd", null, "Coimbatore", "Tamil Nadu", "641001", "India"),
+                List.of(new OrderItemRequest(itemId, 1))
+        );
+        assertThatThrownBy(() -> orderService.placeOrder(checkoutReq))
+                .isInstanceOf(BadRequestException.class);
+
+        // Stats aggregate works cleanly
+        SellerProductDashboardStatsResponse statsPending = sellerProductService.getSellerDashboardStats(vendorUser.getId());
+        assertThat(statsPending.totalProducts()).isEqualTo(1L);
+        assertThat(statsPending.pendingReviewProducts()).isEqualTo(1L);
+        assertThat(statsPending.liveProducts()).isZero();
+
+        // Admin approves -> visible on storefront and batch
+        SellerProductResponse approvedItem = adminProductModerationService.approveProduct(itemId, adminUser.getEmail());
+        assertThat(approvedItem.approvalStatus()).isEqualTo(ProductApprovalStatus.APPROVED);
+        assertThat(productService.getProductById(itemId, false).sellerName()).isEqualTo("Pollachi Organics");
+        assertThat(productService.getProducts("POL-ORG-01", null, null, null, null, false, "createdAt", "desc", 0, 12).content())
+                .hasSize(1);
+        assertThat(productService.getCategories(false)).contains("Organic Grocery");
+
+        // Price edit keeps APPROVED & visible
+        SellerProductResponse priceEdited = sellerProductService.updateSellerProduct(vendorUser.getId(), itemId, new ProductRequest(
+                "Pollachi Wood Pressed Oil",
+                "Pure sesame and coconut oil blend",
+                new BigDecimal("690.00"),
+                "Organic Grocery",
+                "Pollachi Organics",
+                "POL-ORG-01",
+                "https://res.cloudinary.com/demo/image/upload/v1/oil.jpg",
+                8,
+                true
+        ));
+        assertThat(priceEdited.approvalStatus()).isEqualTo(ProductApprovalStatus.APPROVED);
+        assertThat(productService.getProductById(itemId, false).price()).isEqualByComparingTo("690.00");
+
+        // Content edit reverts to PENDING_REVIEW and hides immediately
+        SellerProductResponse nameEdited = sellerProductService.updateSellerProduct(vendorUser.getId(), itemId, new ProductRequest(
+                "Pollachi Ultra Pure Oil",
+                "Pure sesame and coconut oil blend",
+                new BigDecimal("690.00"),
+                "Organic Grocery",
+                "Pollachi Organics",
+                "POL-ORG-01",
+                "https://res.cloudinary.com/demo/image/upload/v1/oil.jpg",
+                8,
+                true
+        ));
+        assertThat(nameEdited.approvalStatus()).isEqualTo(ProductApprovalStatus.PENDING_REVIEW);
+        assertThatThrownBy(() -> productService.getProductById(itemId, false))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        // Re-approve, then suspend seller -> public storefront & checkout immediately hide & reject
+        adminProductModerationService.approveProduct(itemId, adminUser.getEmail());
+        assertThat(productService.getProductById(itemId, false).id()).isEqualTo(itemId);
+
+        vendor.setApprovalStatus(SellerApprovalStatus.SUSPENDED);
+        vendor.setActive(false);
+        sellerRepository.saveAndFlush(vendor);
+
+        assertThatThrownBy(() -> productService.getProductById(itemId, false))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThat(productService.getProductsByIds(List.of(itemId))).isEmpty();
+        assertThatThrownBy(() -> orderService.placeOrder(checkoutReq))
+                .isInstanceOf(BadRequestException.class);
     }
 }

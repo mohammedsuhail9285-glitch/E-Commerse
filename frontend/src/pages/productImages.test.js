@@ -180,6 +180,11 @@ test('ProductImageManager and ProductFormModal render gallery controls, badges, 
   assert.match(modalHtml, /Edit Product/);
   assert.match(modalHtml, /Cloud Product Gallery/);
   assert.match(modalHtml, /External \/ Fallback Image URL/);
+  assert.match(modalHtml, /Product is active \(eligible for storefront listing\)/);
+  assert.match(
+    modalHtml,
+    /Active products remain hidden from the public storefront while moderation status is pending review or rejected\./
+  );
 
   assert.equal(
     optimizeCloudinaryUrl('https://res.cloudinary.com/demo/image/upload/v123/products/headphone.png', 600),
