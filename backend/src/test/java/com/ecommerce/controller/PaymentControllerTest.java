@@ -2,6 +2,7 @@ package com.ecommerce.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -192,8 +193,9 @@ class PaymentControllerTest {
         );
         when(paymentService.cancelPendingOrder("SHOP-2026-000001", "ananya@example.com", null))
                 .thenReturn(sampleOrder(OrderStatus.CANCELLED, PaymentStatus.CANCELLED));
-        when(paymentService.processWebhook(any(), eq("valid_hook_sig"))).thenReturn("Webhook processed (payment.captured)");
-        when(paymentService.processWebhook(any(), eq("bad_hook_sig")))
+        when(paymentService.processWebhook(any(), eq("valid_hook_sig"), nullable(String.class)))
+                .thenReturn("Webhook processed (payment.captured)");
+        when(paymentService.processWebhook(any(), eq("bad_hook_sig"), nullable(String.class)))
                 .thenThrow(new BadRequestException("Invalid Razorpay webhook signature."));
 
         mockMvc.perform(post("/api/payments/failure")
@@ -222,6 +224,7 @@ class PaymentControllerTest {
 
         mockMvc.perform(post("/api/payments/webhook")
                         .header("X-Razorpay-Signature", "valid_hook_sig")
+                        .header("X-Razorpay-Event-Id", "evt_ctrl_1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"event\":\"payment.captured\"}"))
                 .andExpect(status().isOk())

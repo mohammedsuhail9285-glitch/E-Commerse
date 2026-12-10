@@ -222,7 +222,7 @@ export function AdminOrdersView({
                     <th className="px-4 py-3">Customer</th>
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3">Items</th>
-                    <th className="px-4 py-3">Total Amount</th>
+                    <th className="px-4 py-3">Checkout Total</th>
                     <th className="px-4 py-3">Payment Method</th>
                     <th className="px-4 py-3">Payment Status</th>
                     <th className="px-4 py-3">Order Status</th>
@@ -232,8 +232,15 @@ export function AdminOrdersView({
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {orders.map((order) => (
                     <tr key={order.id || order.orderNumber} className="hover:bg-slate-50/70">
-                      <td className="whitespace-nowrap px-4 py-3.5 font-mono text-xs font-bold text-slate-900">
-                        {order.orderNumber}
+                      <td className="whitespace-nowrap px-4 py-3.5">
+                        <p className="font-mono text-xs font-bold text-slate-900">
+                          {order.orderNumber}
+                        </p>
+                        {order.sellerOrderCount > 1 && (
+                          <p className="mt-0.5 text-[11px] font-medium text-indigo-700">
+                            {order.sellerOrderCount} sellers{order.sellerNames ? ` · ${order.sellerNames}` : ''}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-3.5">
                         <p className="font-medium text-slate-900">{order.customerName}</p>
@@ -283,6 +290,11 @@ export function AdminOrdersView({
                     <p className="font-mono text-sm font-bold text-slate-900">
                       {order.orderNumber}
                     </p>
+                    {order.sellerOrderCount > 1 && (
+                      <p className="text-[11px] font-medium text-indigo-700">
+                        {order.sellerOrderCount} seller shipments
+                      </p>
+                    )}
                     <p className="mt-0.5 text-xs font-medium text-slate-800">
                       {order.customerName}
                     </p>

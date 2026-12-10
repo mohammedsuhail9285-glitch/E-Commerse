@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  ClipboardList,
   Clock,
   FileCheck2,
   MapPin,
@@ -20,6 +21,8 @@ import {
   KYC_DOCUMENT_TYPES,
 } from '../services/sellerService';
 import { fetchSellerDashboardStats } from '../services/sellerProductService';
+import { fetchSellerOrderStats } from '../services/sellerOrderService';
+import { formatINR } from '../utils/formatCurrency';
 import SellerNav from '../components/seller/SellerNav';
 import { KycStatusBadge, SellerStatusBadge } from '../components/seller/SellerStatusBadge';
 import AlertBanner from '../components/common/AlertBanner';
@@ -28,6 +31,7 @@ import Loading from '../components/common/Loading';
 export function SellerDashboardView({
   seller,
   productStats = null,
+  orderStats = null,
   loading = false,
   error = '',
   onRefresh,
@@ -276,6 +280,55 @@ export function SellerDashboardView({
             </div>
           </section>
 
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2">
+                <ClipboardList className="h-5 w-5 text-brand-600" />
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Order Fulfilment Overview</h2>
+                  <p className="text-xs text-slate-500">
+                    Seller-specific shipments and collected sales after commission; seller payouts are not tracked here.
+                  </p>
+                </div>
+              </div>
+              <Link
+                to="/seller/orders"
+                className="inline-flex items-center gap-1.5 self-start rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 sm:self-auto"
+              >
+                <span>Manage Orders</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
+                <p className="text-xs font-medium text-slate-500">To Fulfill</p>
+                <p className="mt-1 text-xl font-bold text-slate-900">
+                  {orderStats?.actionableOrders ?? 0}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
+                <p className="text-xs font-medium text-slate-500">Shipped</p>
+                <p className="mt-1 text-xl font-bold text-slate-900">
+                  {orderStats?.shippedOrders ?? 0}
+                </p>
+              </div>
+              <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-3.5">
+                <p className="text-xs font-medium text-emerald-800">Delivered</p>
+                <p className="mt-1 text-xl font-bold text-emerald-900">
+                  {orderStats?.deliveredOrders ?? 0}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
+                <p className="text-xs font-medium text-slate-500">Collected Sales After Commission</p>
+                <p className="mt-1 text-xl font-bold text-slate-900">
+                  {formatINR(orderStats?.paidNetEarnings ?? 0)}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">Sales collected, less commission; this is not a seller payout.</p>
+              </div>
+            </div>
+          </section>
+
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
               <div className="flex items-center justify-between">
@@ -363,6 +416,7 @@ export function SellerDashboardView({
 export function SellerDashboard() {
   const [seller, setSeller] = useState(null);
   const [productStats, setProductStats] = useState(null);
+  const [orderStats, setOrderStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -370,12 +424,14 @@ export function SellerDashboard() {
     setLoading(true);
     setError('');
     try {
-      const [profileData, statsData] = await Promise.all([
+      const [profileData, statsData, orderStatsData] = await Promise.all([
         fetchMySellerProfile(),
         fetchSellerDashboardStats().catch(() => null),
+        fetchSellerOrderStats().catch(() => null),
       ]);
       setSeller(profileData);
       setProductStats(statsData);
+      setOrderStats(orderStatsData);
     } catch (err) {
       const parsed = extractApiError(err, 'Unable to load your seller dashboard right now.');
       setError(parsed.message);
@@ -392,6 +448,7 @@ export function SellerDashboard() {
     <SellerDashboardView
       seller={seller}
       productStats={productStats}
+      orderStats={orderStats}
       loading={loading}
       error={error}
       onRefresh={loadProfile}

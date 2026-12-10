@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -28,6 +29,7 @@ import org.hibernate.annotations.UpdateTimestamp;
  * and shipping snapshot.
  */
 @Entity
+@BatchSize(size = 25)
 @Table(
         name = "orders",
         indexes = {
@@ -100,6 +102,11 @@ public class Order {
     @OrderBy("id ASC")
     private List<OrderItem> items = new ArrayList<>();
 
+    @BatchSize(size = 25)
+    @OneToMany(mappedBy = "parentOrder", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id ASC")
+    private List<SellerOrder> sellerOrders = new ArrayList<>();
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -114,6 +121,11 @@ public class Order {
     public void addItem(OrderItem item) {
         items.add(item);
         item.setOrder(this);
+    }
+
+    public void addSellerOrder(SellerOrder sellerOrder) {
+        sellerOrders.add(sellerOrder);
+        sellerOrder.setParentOrder(this);
     }
 
     public Long getId() {
@@ -250,6 +262,14 @@ public class Order {
 
     public void setItems(List<OrderItem> items) {
         this.items = items;
+    }
+
+    public List<SellerOrder> getSellerOrders() {
+        return sellerOrders;
+    }
+
+    public void setSellerOrders(List<SellerOrder> sellerOrders) {
+        this.sellerOrders = sellerOrders;
     }
 
     public Instant getCreatedAt() {

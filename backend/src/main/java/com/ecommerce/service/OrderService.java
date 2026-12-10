@@ -13,6 +13,8 @@ import com.ecommerce.entity.PaymentStatus;
 import com.ecommerce.entity.Product;
 import com.ecommerce.entity.ProductApprovalStatus;
 import com.ecommerce.entity.Role;
+import com.ecommerce.entity.Seller;
+import com.ecommerce.entity.SellerOrder;
 import com.ecommerce.entity.User;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.DuplicateResourceException;
@@ -24,9 +26,11 @@ import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.PaymentRepository;
 import com.ecommerce.repository.ProductRepository;
 import com.ecommerce.security.ShopSphereUserDetails;
+import com.ecommerce.service.OrderFulfillmentSupport.CommissionBreakdown;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,6 +38,7 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.hibernate.Hibernate;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -98,6 +103,7 @@ public class OrderService {
                             "This idempotency key belongs to an online Razorpay order. Complete payment via /api/payments/create-order."
                     );
                 }
+                initializeOrderHierarchy(existingOrder);
                 return new OrderPlacementResult(OrderMapper.toResponse(existingOrder), false);
             }
         }
@@ -188,7 +194,8 @@ public class OrderService {
         }
 
         Order order = new Order();
-        order.setOrderNumber(orderNumberGenerator.nextOrderNumber());
+        String orderNumber = orderNumberGenerator.nextOrderNumber();
+        order.setOrderNumber(orderNumber);
         order.setIdempotencyKey(idempotencyKey);
         if (authenticatedUser != null) {
             order.setUser(authenticatedUser);
@@ -204,6 +211,10 @@ public class OrderService {
 
         BigDecimal subtotalAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         int totalUnits = 0;
+
+        // Group locked products deterministically by sellerId so split shipments preserve
+        // repeatable ordering and zero cross-seller item leakage.
+        Map<Long, List<ValidatedLineItem>> sellerGroups = new TreeMap<>();
 
         for (Long productId : sortedIds) {
             Product product = productMap.get(productId);
@@ -241,19 +252,59 @@ public class OrderService {
                     .multiply(BigDecimal.valueOf(requestedQty))
                     .setScale(2, RoundingMode.HALF_UP);
 
-            OrderItem orderItem = new OrderItem();
-            orderItem.setProduct(product);
-            orderItem.setProductName(product.getName());
-            orderItem.setProductSku(product.getSku());
-            orderItem.setProductBrand(product.getBrand());
-            orderItem.setProductImageUrl(product.getImageUrl());
-            orderItem.setUnitPrice(unitPrice);
-            orderItem.setQuantity(requestedQty);
-            orderItem.setLineSubtotal(lineSubtotal);
+            sellerGroups.computeIfAbsent(product.getSeller().getId(), ignored -> new ArrayList<>())
+                    .add(new ValidatedLineItem(product, requestedQty, unitPrice, lineSubtotal));
+        }
 
-            order.addItem(orderItem);
-            subtotalAmount = subtotalAmount.add(lineSubtotal);
-            totalUnits += requestedQty;
+        int shipmentSeq = 1;
+        for (List<ValidatedLineItem> groupItems : sellerGroups.values()) {
+            Seller seller = groupItems.get(0).product().getSeller();
+            SellerOrder sellerOrder = new SellerOrder();
+            sellerOrder.setSeller(seller);
+            sellerOrder.setSubOrderNumber(orderNumber + "-S" + shipmentSeq++);
+            sellerOrder.setSellerNameSnapshot(seller.getShopName());
+            sellerOrder.setSellerSlugSnapshot(seller.getSlug());
+            sellerOrder.setStatus(initialOrderStatus);
+            if (initialOrderStatus == OrderStatus.CONFIRMED) {
+                sellerOrder.setConfirmedAt(Instant.now());
+            }
+
+            BigDecimal groupSubtotal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            int groupUnits = 0;
+
+            for (ValidatedLineItem line : groupItems) {
+                Product product = line.product();
+                OrderItem orderItem = new OrderItem();
+                orderItem.setProduct(product);
+                orderItem.setSeller(seller);
+                orderItem.setSellerName(seller.getShopName());
+                orderItem.setProductName(product.getName());
+                orderItem.setProductSku(product.getSku());
+                orderItem.setProductBrand(product.getBrand());
+                orderItem.setProductImageUrl(product.getImageUrl());
+                orderItem.setUnitPrice(line.unitPrice());
+                orderItem.setQuantity(line.quantity());
+                orderItem.setLineSubtotal(line.lineSubtotal());
+
+                order.addItem(orderItem);
+                sellerOrder.addItem(orderItem);
+                groupSubtotal = groupSubtotal.add(line.lineSubtotal());
+                groupUnits += line.quantity();
+            }
+
+            CommissionBreakdown commission = OrderFulfillmentSupport.calculateCommission(
+                    groupSubtotal,
+                    seller.getCommissionRate()
+            );
+            sellerOrder.setTotalUnits(groupUnits);
+            sellerOrder.setSubtotalAmount(groupSubtotal);
+            sellerOrder.setCommissionRate(commission.rate());
+            sellerOrder.setCommissionAmount(commission.commissionAmount());
+            sellerOrder.setNetSellerAmount(commission.netSellerAmount());
+
+            order.addSellerOrder(sellerOrder);
+            subtotalAmount = subtotalAmount.add(groupSubtotal);
+            totalUnits += groupUnits;
         }
 
         order.setTotalUnits(totalUnits);
@@ -262,6 +313,9 @@ public class OrderService {
 
         productRepository.saveAll(lockedProducts);
         return orderRepository.save(order);
+    }
+
+    private record ValidatedLineItem(Product product, int quantity, BigDecimal unitPrice, BigDecimal lineSubtotal) {
     }
 
     /**
@@ -281,6 +335,7 @@ public class OrderService {
                         "No order found matching order number and email."
                 ));
 
+        initializeOrderHierarchy(order);
         return OrderMapper.toResponse(order);
     }
 
@@ -290,6 +345,7 @@ public class OrderService {
     public List<OrderSummaryResponse> getCustomerOrders(Long userId) {
         return orderRepository.findByUserIdOrderByCreatedAtDesc(userId)
                 .stream()
+                .peek(order -> Hibernate.initialize(order.getSellerOrders()))
                 .map(OrderMapper::toSummaryResponse)
                 .toList();
     }
@@ -310,6 +366,7 @@ public class OrderService {
             throw new ForbiddenOperationException("You do not have permission to view this order.");
         }
 
+        initializeOrderHierarchy(order);
         return OrderMapper.toResponse(order);
     }
 
@@ -346,6 +403,7 @@ public class OrderService {
             if (!order.getUser().getId().equals(principal.getUserId())) {
                 throw new ForbiddenOperationException("You do not have permission to view this order.");
             }
+            initializeOrderHierarchy(order);
             return OrderMapper.toResponse(order);
         }
 
@@ -357,6 +415,7 @@ public class OrderService {
         if (!order.getCustomerEmail().equalsIgnoreCase(emailParam.trim())) {
             throw new ResourceNotFoundException("No order found matching order number and email.");
         }
+        initializeOrderHierarchy(order);
         return OrderMapper.toResponse(order);
     }
 
@@ -366,8 +425,17 @@ public class OrderService {
     public List<OrderSummaryResponse> listOrderSummaries() {
         return orderRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"))
                 .stream()
+                .peek(order -> Hibernate.initialize(order.getSellerOrders()))
                 .map(OrderMapper::toSummaryResponse)
                 .toList();
+    }
+
+    private static void initializeOrderHierarchy(Order order) {
+        Hibernate.initialize(order.getItems());
+        Hibernate.initialize(order.getSellerOrders());
+        for (SellerOrder subOrder : order.getSellerOrders()) {
+            Hibernate.initialize(subOrder.getItems());
+        }
     }
 
     private static String normalizeOptionalKey(String key) {

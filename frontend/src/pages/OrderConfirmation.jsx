@@ -15,16 +15,19 @@ import {
   XCircle,
 } from 'lucide-react';
 import { formatINR } from '../utils/formatCurrency';
+import { getRemainingCodPayable } from '../utils/orderAmounts';
 import {
   extractApiError,
   formatPaymentMethodLabel,
   getLastOrderReference,
+  isOrderPaid,
   lookupGuestOrder,
   PAYMENT_METHODS,
   saveLastOrderReference,
 } from '../services/orderService';
 import { fetchMyOrderDetails } from '../services/authService';
 import { useAuth } from '../hooks/useAuth';
+import { OrderStatusBadge, PaymentStatusBadge } from '../components/admin/OrderStatusBadge';
 import ProductImage from '../components/product/ProductImage';
 import Loading from '../components/common/Loading';
 import AlertBanner from '../components/common/AlertBanner';
@@ -205,7 +208,8 @@ export function OrderConfirmation() {
     : 'Just now';
 
   const isCod = order.paymentMethod === PAYMENT_METHODS.COD;
-  const isPaid = order.paymentStatus === 'PAID' || order.status === 'CONFIRMED';
+  const remainingCodPayable = getRemainingCodPayable(order);
+  const isPaid = isOrderPaid(order);
   const isCancelled = order.status === 'CANCELLED' || order.paymentStatus === 'CANCELLED';
   const isFailed = order.paymentStatus === 'FAILED';
   const isPendingPayment = !isPaid && !isCancelled && order.status === 'PENDING_PAYMENT';
@@ -229,7 +233,7 @@ export function OrderConfirmation() {
           badge: 'bg-amber-50 text-amber-800 ring-amber-600/20',
           badgeText: `Cash on Delivery • Payment: ${order.paymentStatus || 'UNPAID'} • Status: ${order.status}`,
           title: 'Order Placed — Cash on Delivery',
-          subtitle: `Thank you, ${order.customerName}. Your Cash on Delivery order is placed. Pay ${formatINR(order.totalAmount)} upon delivery (currently ${order.paymentStatus || 'UNPAID'}).`,
+          subtitle: `Thank you, ${order.customerName}. Your Cash on Delivery order is placed. Remaining COD payable: ${formatINR(remainingCodPayable ?? order.totalAmount)} (currently ${order.paymentStatus || 'UNPAID'}).`,
         }
     : isCancelled
       ? {
@@ -372,47 +376,140 @@ export function OrderConfirmation() {
       </div>
 
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-4">
           <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
             <Package className="h-4 w-4 text-brand-600" />
             Ordered Items ({order.totalUnits} {order.totalUnits === 1 ? 'unit' : 'units'})
           </h2>
+          {order.fulfillmentSummary && (
+            <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-600/20">
+              {order.fulfillmentSummary}
+            </span>
+          )}
         </div>
 
-        <ul className="divide-y divide-slate-100">
-          {(order.items || []).map((item) => (
-            <li
-              key={item.id || `${item.productId}-${item.productSku}`}
-              className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="flex items-center gap-4">
-                <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
-                  <ProductImage
-                    src={item.productImageUrl}
-                    alt={item.productName}
-                    iconSize="h-5 w-5"
-                  />
+        {Array.isArray(order.sellerOrders) && order.sellerOrders.length > 0 ? (
+          <div className="mt-4 space-y-4">
+            {order.sellerOrders.map((subOrder) => (
+              <div
+                key={subOrder.id || subOrder.subOrderNumber}
+                className="rounded-xl border border-slate-200 bg-slate-50/40 p-4"
+              >
+                <div className="flex flex-col gap-2 border-b border-slate-200 pb-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">
+                      Sold by {subOrder.sellerName}
+                    </p>
+                    <p className="mt-0.5 font-mono text-xs text-slate-500">
+                      Shipment: {subOrder.subOrderNumber}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <OrderStatusBadge status={subOrder.status} />
+                    {isCod && <PaymentStatusBadge paymentStatus={subOrder.paymentStatus || 'UNPAID'} />}
+                    <span className="text-sm font-bold text-slate-900">
+                      {formatINR(subOrder.subtotalAmount)}
+                    </span>
+                  </div>
                 </div>
-                <div>
-                  <p className="font-semibold text-slate-900">{item.productName}</p>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {item.productBrand} &bull; SKU: <span className="font-mono">{item.productSku}</span>
-                  </p>
-                  <p className="mt-1 text-xs text-slate-600">
-                    Unit price: {formatINR(item.unitPrice)} &times; {item.quantity}
-                  </p>
-                </div>
-              </div>
 
-              <div className="text-left sm:text-right">
-                <p className="text-xs text-slate-400">Subtotal</p>
-                <p className="text-base font-bold text-slate-900">
-                  {formatINR(item.lineSubtotal)}
-                </p>
+                {isCod && (
+                  <p className={`mt-2 text-xs ${subOrder.codCollection ? 'text-emerald-800' : 'text-slate-600'}`}>
+                    {subOrder.codCollection
+                      ? `COD collected: ${formatINR(subOrder.codCollection.amount)}${subOrder.codCollection.collectedAt ? ` • ${DATE_FORMATTER.format(new Date(subOrder.codCollection.collectedAt))}` : ''}`
+                      : 'COD collection has not been recorded for this shipment.'}
+                  </p>
+                )}
+
+                {(subOrder.trackingNumber || subOrder.carrierName) && (
+                  <p className="mt-2 text-xs text-slate-600">
+                    Tracking:{' '}
+                    <span className="font-semibold text-slate-800">
+                      {[subOrder.carrierName, subOrder.trackingNumber].filter(Boolean).join(' • ')}
+                    </span>
+                  </p>
+                )}
+
+                {subOrder.status === 'CANCELLED' && subOrder.cancellationReason && (
+                  <p className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">
+                    Cancellation note: {subOrder.cancellationReason}
+                  </p>
+                )}
+
+                <ul className="mt-2 divide-y divide-slate-200/70">
+                  {(subOrder.items || []).map((item) => (
+                    <li
+                      key={item.id || `${item.productId}-${item.productSku}`}
+                      className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex items-center gap-4">
+                        <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white">
+                          <ProductImage
+                            src={item.productImageUrl}
+                            alt={item.productName}
+                            iconSize="h-5 w-5"
+                          />
+                        </div>
+                        <div>
+                          <p className="font-semibold text-slate-900">{item.productName}</p>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            {item.productBrand} &bull; SKU:{' '}
+                            <span className="font-mono">{item.productSku}</span>
+                          </p>
+                          <p className="mt-1 text-xs text-slate-600">
+                            Unit price: {formatINR(item.unitPrice)} &times; {item.quantity}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="text-left sm:text-right">
+                        <p className="text-xs text-slate-400">Item Subtotal</p>
+                        <p className="text-sm font-bold text-slate-900">
+                          {formatINR(item.lineSubtotal)}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               </div>
-            </li>
-          ))}
-        </ul>
+            ))}
+          </div>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {(order.items || []).map((item) => (
+              <li
+                key={item.id || `${item.productId}-${item.productSku}`}
+                className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+                    <ProductImage
+                      src={item.productImageUrl}
+                      alt={item.productName}
+                      iconSize="h-5 w-5"
+                    />
+                  </div>
+                  <div>
+                    <p className="font-semibold text-slate-900">{item.productName}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {item.productBrand} &bull; SKU: <span className="font-mono">{item.productSku}</span>
+                    </p>
+                    <p className="mt-1 text-xs text-slate-600">
+                      Unit price: {formatINR(item.unitPrice)} &times; {item.quantity}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="text-left sm:text-right">
+                  <p className="text-xs text-slate-400">Subtotal</p>
+                  <p className="text-base font-bold text-slate-900">
+                    {formatINR(item.lineSubtotal)}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
 
         <div className="mt-4 space-y-2 border-t border-slate-200 pt-4 text-sm">
           <div className="flex items-center justify-between text-slate-600">
@@ -420,11 +517,17 @@ export function OrderConfirmation() {
             <span className="font-medium text-slate-900">{formatINR(order.subtotalAmount)}</span>
           </div>
           <div className="flex items-baseline justify-between border-t border-slate-100 pt-3">
-            <span className="text-base font-bold text-slate-900">Order Total</span>
+            <span className="text-base font-bold text-slate-900">Original checkout total</span>
             <span className="text-2xl font-bold tracking-tight text-slate-900">
               {formatINR(order.totalAmount)}
             </span>
           </div>
+          {remainingCodPayable !== null && (
+            <div className="flex items-center justify-between text-slate-600">
+              <span>Remaining COD payable</span>
+              <span className="font-semibold text-slate-900">{formatINR(remainingCodPayable)}</span>
+            </div>
+          )}
         </div>
       </section>
 

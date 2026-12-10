@@ -20,6 +20,8 @@ const AdminSellerDetails = lazy(() => import('./pages/AdminSellerDetails'));
 const SellerRegister = lazy(() => import('./pages/SellerRegister'));
 const SellerDashboard = lazy(() => import('./pages/SellerDashboard'));
 const SellerProducts = lazy(() => import('./pages/SellerProducts'));
+const SellerOrders = lazy(() => import('./pages/SellerOrders'));
+const SellerOrderDetails = lazy(() => import('./pages/SellerOrderDetails'));
 const SellerProfile = lazy(() => import('./pages/SellerProfile'));
 const SellerKyc = lazy(() => import('./pages/SellerKyc'));
 const SystemStatus = lazy(() => import('./pages/SystemStatus'));
@@ -131,6 +133,22 @@ function App() {
                   element={
                     <ProtectedRoute allowedRoles={['SELLER']}>
                       <SellerProducts />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/seller/orders"
+                  element={
+                    <ProtectedRoute allowedRoles={['SELLER']}>
+                      <SellerOrders />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/seller/orders/:subOrderNumber"
+                  element={
+                    <ProtectedRoute allowedRoles={['SELLER']}>
+                      <SellerOrderDetails />
                     </ProtectedRoute>
                   }
                 />

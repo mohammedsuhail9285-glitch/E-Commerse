@@ -12,7 +12,9 @@ import com.ecommerce.entity.OrderStatus;
 import com.ecommerce.entity.Payment;
 import com.ecommerce.entity.PaymentMethod;
 import com.ecommerce.entity.PaymentStatus;
+import com.ecommerce.entity.PaymentWebhookEvent;
 import com.ecommerce.entity.Role;
+import com.ecommerce.entity.SellerOrder;
 import com.ecommerce.entity.User;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.DuplicateResourceException;
@@ -21,6 +23,7 @@ import com.ecommerce.exception.ResourceNotFoundException;
 import com.ecommerce.mapper.OrderMapper;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.PaymentRepository;
+import com.ecommerce.repository.PaymentWebhookEventRepository;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,7 +33,11 @@ import java.util.Optional;
 import org.hibernate.Hibernate;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,6 +48,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PaymentService {
 
+    private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
     private static final BigDecimal PAISE_MULTIPLIER = BigDecimal.valueOf(100);
     private static final String CURRENCY_INR = "INR";
 
@@ -48,6 +56,7 @@ public class PaymentService {
     private final OrderRepository orderRepository;
     private final PaymentRepository paymentRepository;
     private final PaymentAuditService paymentAuditService;
+    private final PaymentWebhookEventRepository webhookEventRepository;
     private final RazorpayGateway razorpayGateway;
     private final long reservationMinutes;
 
@@ -57,12 +66,34 @@ public class PaymentService {
             PaymentRepository paymentRepository,
             PaymentAuditService paymentAuditService,
             RazorpayGateway razorpayGateway,
+            long reservationMinutes
+    ) {
+        this(
+                orderService,
+                orderRepository,
+                paymentRepository,
+                paymentAuditService,
+                null,
+                razorpayGateway,
+                reservationMinutes
+        );
+    }
+
+    @Autowired
+    public PaymentService(
+            OrderService orderService,
+            OrderRepository orderRepository,
+            PaymentRepository paymentRepository,
+            PaymentAuditService paymentAuditService,
+            PaymentWebhookEventRepository webhookEventRepository,
+            RazorpayGateway razorpayGateway,
             @Value("${app.payments.expiration-minutes:15}") long reservationMinutes
     ) {
         this.orderService = orderService;
         this.orderRepository = orderRepository;
         this.paymentRepository = paymentRepository;
         this.paymentAuditService = paymentAuditService;
+        this.webhookEventRepository = webhookEventRepository;
         this.razorpayGateway = razorpayGateway;
         this.reservationMinutes = Math.max(1L, reservationMinutes);
     }
@@ -182,21 +213,15 @@ public class PaymentService {
             );
         }
 
+        reconcileSplitAmounts(lockedOrder);
         Instant now = Instant.now();
-        payment.setRazorpayPaymentId(trimmedRzpPaymentId);
-        payment.setRazorpaySignature(trimmedSignature);
-        payment.setStatus(PaymentStatus.PAID);
-        payment.setFailureCode(null);
-        payment.setFailureReason(null);
-        payment.setVerifiedAt(now);
-
-        lockedOrder.setPaymentStatus(PaymentStatus.PAID);
-        lockedOrder.setStatus(OrderStatus.CONFIRMED);
-        lockedOrder.setPaidAt(now);
-        lockedOrder.setPaymentExpiresAt(null);
-
-        paymentRepository.save(payment);
-        Order updatedOrder = orderRepository.save(lockedOrder);
+        Order updatedOrder = confirmOrderAndSellerShipments(
+                lockedOrder,
+                payment,
+                trimmedRzpPaymentId,
+                trimmedSignature,
+                now
+        );
 
         return buildPaymentResponse(
                 true,
@@ -296,6 +321,14 @@ public class PaymentService {
      */
     @Transactional
     public String processWebhook(String rawPayload, String signatureHeader) {
+        return processWebhook(rawPayload, signatureHeader, null);
+    }
+
+    /**
+     * Processes signed Razorpay webhooks with optional X-Razorpay-Event-Id replay deduplication.
+     */
+    @Transactional
+    public String processWebhook(String rawPayload, String signatureHeader, String eventIdHeader) {
         if (!razorpayGateway.isWebhookConfigured()) {
             throw new BadRequestException("Razorpay webhook secret is not configured.");
         }
@@ -311,23 +344,33 @@ public class PaymentService {
         }
 
         String event = root.optString("event", "");
+        String normalizedEventId = normalizeWebhookEventId(eventIdHeader, root);
+        if (normalizedEventId != null
+                && webhookEventRepository != null
+                && webhookEventRepository.existsByEventId(normalizedEventId)) {
+            return "Webhook ignored (duplicate event)";
+        }
+
         JSONObject payloadObj = root.optJSONObject("payload");
         JSONObject paymentEntity = payloadObj != null && payloadObj.optJSONObject("payment") != null
                 ? payloadObj.getJSONObject("payment").optJSONObject("entity")
                 : null;
 
         if (paymentEntity == null) {
+            recordWebhookEvent(normalizedEventId, event, null, null, "Webhook acknowledged (no payment entity)");
             return "Webhook acknowledged (no payment entity)";
         }
 
         String razorpayOrderId = paymentEntity.optString("order_id", "").trim();
         String razorpayPaymentId = paymentEntity.optString("id", "").trim();
         if (razorpayOrderId.isEmpty()) {
+            recordWebhookEvent(normalizedEventId, event, null, razorpayPaymentId, "Webhook acknowledged (missing order_id)");
             return "Webhook acknowledged (missing order_id)";
         }
 
         Optional<Payment> paymentOpt = paymentRepository.findByRazorpayOrderId(razorpayOrderId);
         if (paymentOpt.isEmpty()) {
+            recordWebhookEvent(normalizedEventId, event, razorpayOrderId, razorpayPaymentId, "Webhook ignored (unknown Razorpay order ID)");
             return "Webhook ignored (unknown Razorpay order ID)";
         }
 
@@ -339,25 +382,33 @@ public class PaymentService {
             if (reportedAmount >= 0 && reportedAmount != payment.getAmountPaise()) {
                 throw new BadRequestException("Webhook payment amount does not match order amount.");
             }
-            if (lockedOrder.getPaymentStatus() != PaymentStatus.PAID
-                    && lockedOrder.getStatus() != OrderStatus.CANCELLED) {
-                Instant now = Instant.now();
-                if (!razorpayPaymentId.isEmpty()) {
+            if (lockedOrder.getStatus() == OrderStatus.CANCELLED) {
+                payment.flagManualReview(
+                        "Late Razorpay capture webhook (" + event + ") arrived after order cancellation; manual refund review required."
+                );
+                if (!razorpayPaymentId.isEmpty() && payment.getRazorpayPaymentId() == null) {
                     payment.setRazorpayPaymentId(razorpayPaymentId);
                 }
-                payment.setStatus(PaymentStatus.PAID);
-                payment.setFailureCode(null);
-                payment.setFailureReason(null);
-                payment.setVerifiedAt(now);
                 paymentRepository.save(payment);
-
-                lockedOrder.setPaymentStatus(PaymentStatus.PAID);
-                lockedOrder.setStatus(OrderStatus.CONFIRMED);
-                lockedOrder.setPaidAt(now);
-                lockedOrder.setPaymentExpiresAt(null);
-                orderRepository.save(lockedOrder);
+                log.warn("Late Razorpay webhook {} received for cancelled order {} (rzpOrderId={}). Flagged for manual review.",
+                        event, lockedOrder.getOrderNumber(), razorpayOrderId);
+                String outcome = "Webhook flagged (late capture after cancellation)";
+                recordWebhookEvent(normalizedEventId, event, razorpayOrderId, razorpayPaymentId, outcome);
+                return outcome;
             }
-            return "Webhook processed (" + event + ")";
+            if (lockedOrder.getPaymentStatus() != PaymentStatus.PAID) {
+                reconcileSplitAmounts(lockedOrder);
+                confirmOrderAndSellerShipments(
+                        lockedOrder,
+                        payment,
+                        razorpayPaymentId.isEmpty() ? null : razorpayPaymentId,
+                        null,
+                        Instant.now()
+                );
+            }
+            String outcome = "Webhook processed (" + event + ")";
+            recordWebhookEvent(normalizedEventId, event, razorpayOrderId, razorpayPaymentId, outcome);
+            return outcome;
         }
 
         if ("payment.failed".equals(event) && lockedOrder.getPaymentStatus() != PaymentStatus.PAID) {
@@ -371,10 +422,14 @@ public class PaymentService {
 
             lockedOrder.setPaymentStatus(PaymentStatus.FAILED);
             orderRepository.save(lockedOrder);
-            return "Webhook processed (payment.failed)";
+            String outcome = "Webhook processed (payment.failed)";
+            recordWebhookEvent(normalizedEventId, event, razorpayOrderId, razorpayPaymentId, outcome);
+            return outcome;
         }
 
-        return "Webhook ignored (" + event + ")";
+        String outcome = "Webhook ignored (" + event + ")";
+        recordWebhookEvent(normalizedEventId, event, razorpayOrderId, razorpayPaymentId, outcome);
+        return outcome;
     }
 
     @Transactional
@@ -386,6 +441,10 @@ public class PaymentService {
         int count = 0;
         for (Order order : expiredOrders) {
             Hibernate.initialize(order.getItems());
+            Hibernate.initialize(order.getSellerOrders());
+            for (SellerOrder subOrder : order.getSellerOrders()) {
+                Hibernate.initialize(subOrder.getItems());
+            }
             paymentAuditService.restoreInventoryAndCancelOrder(order, "Payment reservation timed out");
             count++;
         }
@@ -431,6 +490,7 @@ public class PaymentService {
     }
 
     private CreatePaymentOrderResponse createGatewayAttempt(Order order, Instant nextExpiry) {
+        reconcileSplitAmounts(order);
         long amountPaise = toPaise(order.getTotalAmount());
         String razorpayOrderId = razorpayGateway.createOrder(
                 amountPaise,
@@ -465,10 +525,108 @@ public class PaymentService {
         );
     }
 
+    private Order confirmOrderAndSellerShipments(
+            Order lockedOrder,
+            Payment payment,
+            String razorpayPaymentId,
+            String razorpaySignature,
+            Instant now
+    ) {
+        if (razorpayPaymentId != null && !razorpayPaymentId.isBlank()) {
+            payment.setRazorpayPaymentId(razorpayPaymentId);
+        }
+        if (razorpaySignature != null && !razorpaySignature.isBlank()) {
+            payment.setRazorpaySignature(razorpaySignature);
+        }
+        payment.setStatus(PaymentStatus.PAID);
+        payment.setFailureCode(null);
+        payment.setFailureReason(null);
+        payment.setVerifiedAt(now);
+
+        lockedOrder.setPaymentStatus(PaymentStatus.PAID);
+        lockedOrder.setPaidAt(now);
+        lockedOrder.setPaymentExpiresAt(null);
+
+        Hibernate.initialize(lockedOrder.getSellerOrders());
+        if (lockedOrder.getSellerOrders().isEmpty()) {
+            lockedOrder.setStatus(OrderStatus.CONFIRMED);
+        } else {
+            for (SellerOrder subOrder : lockedOrder.getSellerOrders()) {
+                if (subOrder.getStatus() == OrderStatus.PENDING_PAYMENT || subOrder.getStatus() == OrderStatus.PLACED) {
+                    OrderFulfillmentSupport.applySubOrderTransition(
+                            subOrder,
+                            OrderStatus.CONFIRMED,
+                            null,
+                            null,
+                            null,
+                            now
+                    );
+                }
+            }
+            OrderFulfillmentSupport.recalculateParentStatus(lockedOrder);
+        }
+
+        paymentRepository.save(payment);
+        return orderRepository.save(lockedOrder);
+    }
+
+    private void reconcileSplitAmounts(Order order) {
+        if (order.getSellerOrders() == null || order.getSellerOrders().isEmpty()) {
+            return;
+        }
+        BigDecimal splitTotal = order.getSellerOrders().stream()
+                .map(SellerOrder::getSubtotalAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (order.getTotalAmount() == null || splitTotal.compareTo(order.getTotalAmount()) != 0) {
+            throw new IllegalStateException(
+                    "Split seller shipment subtotals do not reconcile with parent order total for "
+                            + order.getOrderNumber()
+            );
+        }
+    }
+
+    private void recordWebhookEvent(
+            String eventId,
+            String eventType,
+            String razorpayOrderId,
+            String razorpayPaymentId,
+            String outcome
+    ) {
+        if (eventId == null || webhookEventRepository == null) {
+            return;
+        }
+        try {
+            PaymentWebhookEvent eventRecord = new PaymentWebhookEvent();
+            eventRecord.setEventId(eventId);
+            eventRecord.setEventType(sanitizeCode(eventType, "UNKNOWN").substring(0, Math.min(sanitizeCode(eventType, "UNKNOWN").length(), 64)));
+            eventRecord.setRazorpayOrderId(normalizeOptional(razorpayOrderId));
+            eventRecord.setRazorpayPaymentId(normalizeOptional(razorpayPaymentId));
+            eventRecord.setOutcome(outcome != null && outcome.length() > 120 ? outcome.substring(0, 120) : outcome);
+            webhookEventRepository.saveAndFlush(eventRecord);
+        } catch (DataIntegrityViolationException ignored) {
+            // Concurrent duplicate event delivery already committed
+        }
+    }
+
+    private static String normalizeWebhookEventId(String eventIdHeader, JSONObject root) {
+        String candidate = normalizeOptional(eventIdHeader);
+        if (candidate == null && root != null) {
+            candidate = normalizeOptional(root.optString("event_id", null));
+        }
+        if (candidate == null) {
+            return null;
+        }
+        return candidate.length() > 100 ? candidate.substring(0, 100) : candidate;
+    }
+
     private Order lockOrderWithDetails(String orderNumber) {
         Order order = orderRepository.findByOrderNumberForUpdate(orderNumber)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found."));
         Hibernate.initialize(order.getItems());
+        Hibernate.initialize(order.getSellerOrders());
+        for (SellerOrder subOrder : order.getSellerOrders()) {
+            Hibernate.initialize(subOrder.getItems());
+        }
         if (order.getUser() != null) {
             Hibernate.initialize(order.getUser());
         }

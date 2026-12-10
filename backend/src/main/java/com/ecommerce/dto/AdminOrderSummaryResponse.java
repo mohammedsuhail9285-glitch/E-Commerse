@@ -21,6 +21,39 @@ public record AdminOrderSummaryResponse(
         Integer totalUnits,
         BigDecimal totalAmount,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        int sellerOrderCount,
+        String sellerNames,
+        String fulfillmentSummary
 ) {
+    public AdminOrderSummaryResponse(
+            Long id,
+            String orderNumber,
+            String customerName,
+            String customerEmail,
+            OrderStatus status,
+            PaymentMethod paymentMethod,
+            PaymentStatus paymentStatus,
+            Integer totalUnits,
+            BigDecimal totalAmount,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+        this(
+                id,
+                orderNumber,
+                customerName,
+                customerEmail,
+                status,
+                paymentMethod,
+                paymentStatus,
+                totalUnits,
+                totalAmount,
+                createdAt,
+                updatedAt,
+                1,
+                null,
+                null
+        );
+    }
 }

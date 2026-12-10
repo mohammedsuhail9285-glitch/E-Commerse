@@ -34,6 +34,7 @@ import {
   recordRazorpayFailure,
   verifyRazorpayPayment,
 } from '../services/paymentService';
+import { groupItemsBySeller } from '../services/sellerOrderService';
 import ProductImage from '../components/product/ProductImage';
 import Loading from '../components/common/Loading';
 import AlertBanner from '../components/common/AlertBanner';
@@ -439,6 +440,8 @@ export function Checkout() {
         quantity: item.quantity,
         subtotal: item.lineSubtotal,
         imageUrl: item.productImageUrl,
+        sellerId: item.sellerId,
+        sellerName: item.sellerName,
         available: true,
         issue: null,
       }))
@@ -449,9 +452,13 @@ export function Checkout() {
         quantity: item.quantity,
         subtotal: item.subtotal,
         imageUrl: item.product?.imageUrl,
+        sellerId: item.product?.sellerId,
+        sellerName: item.product?.sellerName,
         available: item.available,
         issue: item.issue,
       }));
+
+  const sellerGroups = groupItemsBySeller(summaryItems);
 
   const displayUnits = pendingPayment?.order?.totalUnits ?? totalItems;
   const displaySubtotal = pendingPayment?.order?.subtotalAmount ?? subtotal;
@@ -870,31 +877,62 @@ export function Checkout() {
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm lg:sticky lg:top-24">
             <h2 className="text-lg font-bold text-slate-900">Order Summary</h2>
 
-            <ul className="mt-4 max-h-80 divide-y divide-slate-100 overflow-y-auto pr-1">
-              {summaryItems.map((item) => (
-                <li key={item.productId} className="flex items-start gap-3 py-3">
-                  <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
-                    <ProductImage
-                      src={item.imageUrl}
-                      alt={item.name}
-                      iconSize="h-5 w-5"
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-slate-900">{item.name}</p>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      {item.price != null ? formatINR(item.price) : '—'} &times; {item.quantity}
-                    </p>
-                    {item.issue && (
-                      <p className="mt-1 text-xs font-medium text-rose-600">{item.issue}</p>
+            {sellerGroups.length > 1 && (
+              <p className="mt-2 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-900">
+                Single payment across <span className="font-semibold">{sellerGroups.length} seller shipments</span>. Each seller fulfills their own items independently.
+              </p>
+            )}
+
+            <div className="mt-4 max-h-80 space-y-4 overflow-y-auto pr-1">
+              {sellerGroups.map((group, idx) => (
+                <div
+                  key={group.sellerKey}
+                  className={
+                    sellerGroups.length > 1
+                      ? 'rounded-lg border border-slate-200 bg-slate-50/50 p-3'
+                      : ''
+                  }
+                >
+                  <div className="flex items-center justify-between border-b border-slate-200/80 pb-2 text-xs">
+                    <span className="font-semibold text-slate-800">
+                      {sellerGroups.length > 1
+                        ? `Shipment ${idx + 1} · ${group.sellerName}`
+                        : `Sold by ${group.sellerName}`}
+                    </span>
+                    {sellerGroups.length > 1 && (
+                      <span className="font-semibold text-slate-900">
+                        {formatINR(group.subtotal)}
+                      </span>
                     )}
                   </div>
-                  <div className="text-right text-sm font-semibold text-slate-900">
-                    {item.available ? formatINR(item.subtotal) : '—'}
-                  </div>
-                </li>
+                  <ul className="divide-y divide-slate-100">
+                    {group.items.map((item) => (
+                      <li key={item.productId} className="flex items-start gap-3 py-3">
+                        <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+                          <ProductImage
+                            src={item.imageUrl}
+                            alt={item.name}
+                            iconSize="h-5 w-5"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-slate-900">{item.name}</p>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            {item.price != null ? formatINR(item.price) : '—'} &times; {item.quantity}
+                          </p>
+                          {item.issue && (
+                            <p className="mt-1 text-xs font-medium text-rose-600">{item.issue}</p>
+                          )}
+                        </div>
+                        <div className="text-right text-sm font-semibold text-slate-900">
+                          {item.available ? formatINR(item.subtotal) : '—'}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
-            </ul>
+            </div>
 
             <dl className="mt-4 space-y-2.5 border-t border-slate-200 pt-4 text-sm">
               <div className="flex items-center justify-between text-slate-600">

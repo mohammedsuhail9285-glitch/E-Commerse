@@ -2,6 +2,8 @@ package com.ecommerce.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -173,6 +175,9 @@ class RateLimitingFilterTest {
 
     @Test
     void throttlesRegisterLookupAndCheckoutWhileKeepingWebhookExempt() throws Exception {
+        when(paymentService.processWebhook(any(), eq("sig"), nullable(String.class)))
+                .thenReturn("Webhook processed (payment.captured)");
+
         UserResponse userDto = new UserResponse(2L, "New User", "new@example.com", null, Role.CUSTOMER, true, Instant.now());
         when(authService.register(any()))
                 .thenReturn(new AuthResult(new AuthResponse(userDto, true, "Created", 3600), "tok"));
@@ -208,7 +213,7 @@ class RateLimitingFilterTest {
         );
         when(orderService.lookupGuestOrder("SHOP-2026-000001", "buyer@example.com")).thenReturn(sampleOrder);
         when(orderService.placeOrder(any(), any())).thenReturn(new OrderPlacementResult(sampleOrder, true));
-        when(paymentService.processWebhook(any(), any())).thenReturn("Webhook processed");
+        when(paymentService.processWebhook(any(), any(), any())).thenReturn("Webhook processed");
 
         // Guest order lookup (POST + GET share order-lookup bucket)
         mockMvc.perform(post("/api/orders/lookup")

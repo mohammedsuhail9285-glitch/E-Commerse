@@ -61,7 +61,7 @@ test('AdminDashboardView renders KPI statistics cards, status breakdown, and rec
   assert.match(html, /Total Orders/);
   assert.match(html, /Total Revenue/);
   assert.match(html, /1,24,500/);
-  assert.match(html, /unpaid COD excluded/);
+  assert.match(html, /collected COD included/);
   assert.match(html, /Total Customers/);
   assert.match(html, /Total Products/);
   assert.match(html, /Pending Orders/);
@@ -238,7 +238,7 @@ test('AdminOrderDetailsView renders customer details, delivery address, items, p
   assert.match(detailHtml, /ACC-LOG-MX3S/);
   assert.match(detailHtml, /18,990/);
   assert.match(detailHtml, /Cash on Delivery \(COD\)/);
-  assert.match(detailHtml, /UNPAID/);
+  assert.match(detailHtml, /Unpaid/);
   assert.match(detailHtml, /Confirm Order/);
   assert.match(detailHtml, /Cancel Order &amp; Restore Stock/);
   assert.match(detailHtml, /Status updated cleanly/);
@@ -251,6 +251,72 @@ test('AdminOrderDetailsView renders customer details, delivery address, items, p
   );
   assert.match(terminalHtml, /No delivery address recorded/);
   assert.match(terminalHtml, /No further status transitions available/);
+});
+
+test('AdminOrderDetailsView records COD at shipment level and shows immutable collection facts', () => {
+  const shipment = {
+    id: 84,
+    subOrderNumber: 'SHOP-2026-000044-S1',
+    sellerName: 'Kovai Naturals',
+    sellerSlug: 'kovai-naturals',
+    status: 'SHIPPED',
+    totalUnits: 2,
+    subtotalAmount: 18990,
+    commissionRate: 5,
+    commissionAmount: 949.5,
+    netSellerAmount: 18040.5,
+    items: [],
+    allowedNextStatuses: ['DELIVERED'],
+  };
+  const collectableHtml = renderWithRouter(
+    React.createElement(AdminOrderDetailsView, {
+      order: {
+        id: 44,
+        orderNumber: 'SHOP-2026-000044',
+        status: 'SHIPPED',
+        paymentMethod: 'COD',
+        paymentStatus: 'UNPAID',
+        customerName: 'Kavya Menon',
+        totalUnits: 2,
+        totalAmount: 18990,
+        items: [],
+        sellerOrders: [shipment],
+        allowedNextStatuses: [],
+      },
+      codCollectionAmounts: { [shipment.subOrderNumber]: '18990.00' },
+      onRecordCodCollection: () => {},
+    }),
+    '/admin/orders/SHOP-2026-000044'
+  );
+  assert.match(collectableHtml, /COD amount received/);
+  assert.match(collectableHtml, /Record collection/);
+  assert.match(collectableHtml, /18990\.00/);
+
+  const collectedHtml = renderWithRouter(
+    React.createElement(AdminOrderDetailsView, {
+      order: {
+        id: 44,
+        orderNumber: 'SHOP-2026-000044',
+        status: 'SHIPPED',
+        paymentMethod: 'COD',
+        paymentStatus: 'PAID',
+        customerName: 'Kavya Menon',
+        totalUnits: 2,
+        totalAmount: 18990,
+        items: [],
+        sellerOrders: [{
+          ...shipment,
+          codCollection: { amount: 18990, collectedAt: '2026-12-10T09:00:00Z' },
+          collectedByAdmin: 'ShopSphere Admin',
+        }],
+        allowedNextStatuses: [],
+      },
+    }),
+    '/admin/orders/SHOP-2026-000044'
+  );
+  assert.match(collectedHtml, /COD received/);
+  assert.match(collectedHtml, /Recorded by ShopSphere Admin/);
+  assert.doesNotMatch(collectedHtml, /Record collection/);
 });
 
 test('AdminProductsView displays non-sensitive seller status indicators and ProductRejectModal renders cleanly', () => {

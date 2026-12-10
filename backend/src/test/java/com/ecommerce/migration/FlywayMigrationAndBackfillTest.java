@@ -99,10 +99,10 @@ class FlywayMigrationAndBackfillTest {
                     .load();
 
             var firstRun = flyway.migrate();
-            assertThat(firstRun.migrationsExecuted).isEqualTo(3);
+            assertThat(firstRun.migrationsExecuted).isEqualTo(5);
 
             MigrationInfo[] applied = flyway.info().applied();
-            assertThat(applied).hasSize(4);
+            assertThat(applied).hasSize(6);
             assertThat(applied[0].getVersion().getVersion()).isEqualTo("1");
             assertThat(applied[0].getType()).isEqualTo(CoreMigrationType.BASELINE);
             assertThat(applied[1].getVersion().getVersion()).isEqualTo("2");
@@ -111,6 +111,10 @@ class FlywayMigrationAndBackfillTest {
             assertThat(applied[2].getType()).isEqualTo(CoreMigrationType.SQL);
             assertThat(applied[3].getVersion().getVersion()).isEqualTo("4");
             assertThat(applied[3].getType()).isEqualTo(CoreMigrationType.SQL);
+            assertThat(applied[4].getVersion().getVersion()).isEqualTo("5");
+            assertThat(applied[4].getType()).isEqualTo(CoreMigrationType.SQL);
+            assertThat(applied[5].getVersion().getVersion()).isEqualTo("6");
+            assertThat(applied[5].getType()).isEqualTo(CoreMigrationType.SQL);
 
             Long defaultSellerId;
             try (PreparedStatement ps = conn.prepareStatement(
@@ -160,8 +164,49 @@ class FlywayMigrationAndBackfillTest {
             assertSingleCount(conn, "SELECT COUNT(*) FROM product_images WHERE id = 501 AND product_id = 101", 1L);
             assertSingleCount(conn, "SELECT COUNT(*) FROM orders WHERE id = 201 AND order_number = 'ORD-100001' AND status = 'DELIVERED'", 1L);
             assertSingleCount(conn, "SELECT COUNT(*) FROM order_items WHERE id = 301 AND order_id = 201 AND product_id = 101", 1L);
-            assertSingleCount(conn, "SELECT COUNT(*) FROM payments WHERE id = 401 AND order_id = 201 AND razorpay_payment_id = 'pay_legacy_201'", 1L);
+            assertSingleCount(conn, "SELECT COUNT(*) FROM payments WHERE id = 401 AND order_id = 201 AND razorpay_payment_id = 'pay_legacy_201' AND manual_review_required = FALSE", 1L);
             assertSingleCount(conn, "SELECT COUNT(*) FROM seller_kyc_documents", 0L);
+
+            Long backfilledSellerOrderId;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    """
+                    SELECT id, parent_order_id, seller_id, sub_order_number, seller_name_snapshot,
+                           status, total_units, subtotal_amount, commission_rate, commission_amount, net_seller_amount
+                    FROM seller_orders WHERE parent_order_id = 201
+                    """
+            ); ResultSet rs = ps.executeQuery()) {
+                assertThat(rs.next()).isTrue();
+                backfilledSellerOrderId = rs.getLong("id");
+                assertThat(rs.getLong("parent_order_id")).isEqualTo(201L);
+                assertThat(rs.getLong("seller_id")).isEqualTo(defaultSellerId);
+                assertThat(rs.getString("sub_order_number")).isEqualTo("ORD-100001-S1");
+                assertThat(rs.getString("seller_name_snapshot")).isEqualTo("ShopSphere Direct");
+                assertThat(rs.getString("status")).isEqualTo("DELIVERED");
+                assertThat(rs.getInt("total_units")).isEqualTo(2);
+                assertThat(rs.getBigDecimal("subtotal_amount")).isEqualByComparingTo("4998.00");
+                assertThat(rs.getBigDecimal("commission_rate")).isEqualByComparingTo("0.00");
+                assertThat(rs.getBigDecimal("commission_amount")).isEqualByComparingTo("0.00");
+                assertThat(rs.getBigDecimal("net_seller_amount")).isEqualByComparingTo("4998.00");
+                assertThat(rs.next()).isFalse();
+            }
+
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT seller_order_id, seller_id, seller_name FROM order_items WHERE id = 301"
+            ); ResultSet rs = ps.executeQuery()) {
+                assertThat(rs.next()).isTrue();
+                assertThat(rs.getLong("seller_order_id")).isEqualTo(backfilledSellerOrderId);
+                assertThat(rs.getLong("seller_id")).isEqualTo(defaultSellerId);
+                assertThat(rs.getString("seller_name")).isEqualTo("ShopSphere Direct");
+            }
+
+            // Enforce NOT NULL and foreign key constraints after V5 backfill
+            try (Statement stmt = conn.createStatement()) {
+                assertThatThrownBy(() -> stmt.execute("""
+                        INSERT INTO order_items (order_id, product_id, product_name, product_sku, product_brand, unit_price, quantity, line_subtotal)
+                        VALUES (201, 101, 'Missing Split Link', 'LEG-101', 'Sony', 100.00, 1, 100.00)
+                        """))
+                        .isInstanceOf(SQLException.class);
+            }
 
             // Enforce NOT NULL and foreign key constraints after backfill
             try (Statement stmt = conn.createStatement()) {

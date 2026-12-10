@@ -70,7 +70,8 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
     long countByPaymentStatus(PaymentStatus paymentStatus);
 
     @Query("SELECT COALESCE(SUM(o.totalAmount), 0) FROM Order o "
-            + "WHERE o.paymentStatus = com.ecommerce.entity.PaymentStatus.PAID "
+            + "WHERE o.paymentMethod = com.ecommerce.entity.PaymentMethod.RAZORPAY "
+            + "AND o.paymentStatus = com.ecommerce.entity.PaymentStatus.PAID "
             + "AND o.status <> com.ecommerce.entity.OrderStatus.CANCELLED")
     BigDecimal sumPaidOrderRevenue();
 

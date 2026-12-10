@@ -6,6 +6,7 @@ import com.ecommerce.dto.AdminOrderSummaryResponse;
 import com.ecommerce.dto.ChangePasswordRequest;
 import com.ecommerce.dto.ChangePasswordResponse;
 import com.ecommerce.dto.PagedResponse;
+import com.ecommerce.dto.RecordCodCollectionRequest;
 import com.ecommerce.dto.UpdateOrderStatusRequest;
 import com.ecommerce.entity.OrderStatus;
 import com.ecommerce.entity.PaymentMethod;
@@ -15,11 +16,13 @@ import com.ecommerce.security.JwtService;
 import com.ecommerce.security.ShopSphereUserDetails;
 import com.ecommerce.service.AdminDashboardService;
 import com.ecommerce.service.AdminOrderService;
+import com.ecommerce.service.CodCollectionService;
 import com.ecommerce.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -42,6 +45,7 @@ public class AdminController {
 
     private final AdminDashboardService adminDashboardService;
     private final AdminOrderService adminOrderService;
+    private final CodCollectionService codCollectionService;
     private final AuthService authService;
     private final JwtService jwtService;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
@@ -53,8 +57,21 @@ public class AdminController {
             JwtService jwtService,
             JwtAuthenticationFilter jwtAuthenticationFilter
     ) {
+        this(adminDashboardService, adminOrderService, null, authService, jwtService, jwtAuthenticationFilter);
+    }
+
+    @Autowired
+    public AdminController(
+            AdminDashboardService adminDashboardService,
+            AdminOrderService adminOrderService,
+            CodCollectionService codCollectionService,
+            AuthService authService,
+            JwtService jwtService,
+            JwtAuthenticationFilter jwtAuthenticationFilter
+    ) {
         this.adminDashboardService = adminDashboardService;
         this.adminOrderService = adminOrderService;
+        this.codCollectionService = codCollectionService;
         this.authService = authService;
         this.jwtService = jwtService;
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
@@ -71,12 +88,22 @@ public class AdminController {
             @RequestParam(required = false) OrderStatus status,
             @RequestParam(required = false) PaymentMethod paymentMethod,
             @RequestParam(required = false) PaymentStatus paymentStatus,
+            @RequestParam(required = false) Long sellerId,
             @RequestParam(defaultValue = "desc") String sortDir,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
         return ResponseEntity.ok(
-                adminOrderService.getOrders(search, status, paymentMethod, paymentStatus, sortDir, page, size)
+                adminOrderService.getOrders(
+                        search,
+                        status,
+                        paymentMethod,
+                        paymentStatus,
+                        sellerId,
+                        sortDir,
+                        page,
+                        size
+                )
         );
     }
 
@@ -91,6 +118,31 @@ public class AdminController {
             @Valid @RequestBody UpdateOrderStatusRequest request
     ) {
         return ResponseEntity.ok(adminOrderService.updateOrderStatus(orderNumber, request.status()));
+    }
+
+    @PatchMapping("/orders/{orderNumber}/seller-orders/{subOrderNumber}/status")
+    public ResponseEntity<AdminOrderDetailResponse> updateSellerOrderStatus(
+            @PathVariable String orderNumber,
+            @PathVariable String subOrderNumber,
+            @Valid @RequestBody UpdateOrderStatusRequest request
+    ) {
+        return ResponseEntity.ok(
+                adminOrderService.updateSellerOrderStatus(orderNumber, subOrderNumber, request)
+        );
+    }
+
+    @PostMapping("/orders/{orderNumber}/seller-orders/{subOrderNumber}/cod-collection")
+    public ResponseEntity<AdminOrderDetailResponse> recordCodCollection(
+            @PathVariable String orderNumber,
+            @PathVariable String subOrderNumber,
+            @AuthenticationPrincipal ShopSphereUserDetails principal,
+            @Valid @RequestBody RecordCodCollectionRequest request
+    ) {
+        if (principal == null || principal.getUser() == null) {
+            throw new InsufficientAuthenticationException("Administrator authentication is required.");
+        }
+        codCollectionService.recordCollection(orderNumber, subOrderNumber, request.amount(), principal.getUser());
+        return ResponseEntity.ok(adminOrderService.getOrderDetails(orderNumber));
     }
 
     @PostMapping("/account/change-password")

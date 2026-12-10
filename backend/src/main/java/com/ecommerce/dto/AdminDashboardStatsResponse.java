@@ -23,6 +23,7 @@ public record AdminDashboardStatsResponse(
         long codOrders,
         long razorpayOrders,
         long paidOrders,
-        long unpaidOrders
+        long unpaidOrders,
+        long partiallyPaidOrders
 ) {
 }

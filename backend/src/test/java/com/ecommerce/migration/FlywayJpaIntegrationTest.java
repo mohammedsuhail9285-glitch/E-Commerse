@@ -5,12 +5,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ecommerce.dto.CreateOrderRequest;
 import com.ecommerce.dto.OrderItemRequest;
+import com.ecommerce.dto.OrderResponse;
 import com.ecommerce.dto.ProductRequest;
 import com.ecommerce.dto.ProductResponse;
+import com.ecommerce.dto.SellerOrderPayloads.SellerOrderDetailResponse;
 import com.ecommerce.dto.SellerProductDashboardStatsResponse;
 import com.ecommerce.dto.SellerProductResponse;
 import com.ecommerce.dto.ShippingAddressRequest;
+import com.ecommerce.dto.UpdateOrderStatusRequest;
 import com.ecommerce.entity.BusinessType;
+import com.ecommerce.entity.OrderStatus;
+import com.ecommerce.entity.PaymentMethod;
+import com.ecommerce.entity.PaymentStatus;
 import com.ecommerce.entity.Product;
 import com.ecommerce.entity.ProductApprovalStatus;
 import com.ecommerce.entity.Role;
@@ -20,12 +26,16 @@ import com.ecommerce.entity.User;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.ResourceNotFoundException;
 import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.repository.CodCollectionRepository;
 import com.ecommerce.repository.SellerKycDocumentRepository;
 import com.ecommerce.repository.SellerRepository;
 import com.ecommerce.repository.UserRepository;
+import com.ecommerce.service.AdminOrderService;
+import com.ecommerce.service.CodCollectionService;
 import com.ecommerce.service.AdminProductModerationService;
 import com.ecommerce.service.OrderService;
 import com.ecommerce.service.ProductService;
+import com.ecommerce.service.SellerOrderService;
 import com.ecommerce.service.SellerProductService;
 import java.math.BigDecimal;
 import java.util.List;
@@ -35,7 +45,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 /**
- * Verifies full Spring Boot startup with Flyway V1+V2+V3 execution, Hibernate schema validation
+ * Verifies full Spring Boot startup with Flyway V1 through V6 execution, Hibernate schema validation
  * ({@code ddl-auto=validate}), {@code ProductSeeder}, and {@code ProductService} on an isolated
  * in-memory database.
  */
@@ -80,11 +90,23 @@ class FlywayJpaIntegrationTest {
     private OrderService orderService;
 
     @Autowired
+    private SellerOrderService sellerOrderService;
+
+    @Autowired
+    private AdminOrderService adminOrderService;
+
+    @Autowired
+    private CodCollectionService codCollectionService;
+
+    @Autowired
+    private CodCollectionRepository codCollectionRepository;
+
+    @Autowired
     private UserRepository userRepository;
 
     @Test
-    void freshDatabaseRunsV1ToV4ValidatesJpaSchemaAndEnforcesMultiSellerModerationEndToEnd() {
-        assertThat(flyway.info().applied()).hasSize(4);
+    void freshDatabaseRunsV1ToV6ValidatesJpaSchemaAndEnforcesMultiSellerModerationAndSplittingEndToEnd() {
+        assertThat(flyway.info().applied()).hasSize(6);
 
         Seller defaultSeller = sellerRepository.resolveDefaultHouseSeller();
         assertThat(defaultSeller.getShopName()).isEqualTo("ShopSphere Direct");
@@ -247,5 +269,111 @@ class FlywayJpaIntegrationTest {
         assertThat(productService.getProductsByIds(List.of(itemId))).isEmpty();
         assertThatThrownBy(() -> orderService.placeOrder(checkoutReq))
                 .isInstanceOf(BadRequestException.class);
+
+        // Phase 3 end-to-end: reactivate vendor + another seller, place split multi-seller checkout
+        vendor.setApprovalStatus(SellerApprovalStatus.APPROVED);
+        vendor.setActive(true);
+        vendor.setCommissionRate(new BigDecimal("10.00"));
+        sellerRepository.saveAndFlush(vendor);
+
+        User otherVendorUser = new User();
+        otherVendorUser.setFullName("Other Vendor");
+        otherVendorUser.setEmail("othervendor@shopsphere.test");
+        otherVendorUser.setPasswordHash("hashed");
+        otherVendorUser.setRole(Role.SELLER);
+        otherVendorUser.setActive(true);
+        otherVendorUser = userRepository.saveAndFlush(otherVendorUser);
+
+        Seller otherVendor = new Seller();
+        otherVendor.setUser(otherVendorUser);
+        otherVendor.setShopName("Kovai Spices");
+        otherVendor.setSlug("kovai-spices");
+        otherVendor.setApprovalStatus(SellerApprovalStatus.APPROVED);
+        otherVendor.setActive(true);
+        sellerRepository.saveAndFlush(otherVendor);
+
+        OrderResponse splitOrder = orderService.placeOrder(new CreateOrderRequest(
+                "idem-jpa-phase3-split",
+                "Divya Buyer",
+                "divya@shopsphere.test",
+                "9876543210",
+                new ShippingAddressRequest("10 Main Rd", null, "Coimbatore", "Tamil Nadu", "641001", "India"),
+                List.of(
+                        new OrderItemRequest(created.id(), 1),
+                        new OrderItemRequest(itemId, 2)
+                ),
+                PaymentMethod.COD
+        )).order();
+
+        assertThat(splitOrder.sellerOrders()).hasSize(2);
+        String houseSubNo = splitOrder.sellerOrders().get(0).subOrderNumber();
+        String vendorSubNo = splitOrder.sellerOrders().get(1).subOrderNumber();
+        assertThat(productRepository.findById(itemId).orElseThrow().getStockQuantity()).isEqualTo(6);
+
+        // Cross-seller IDOR blocked
+        Long otherUserId = otherVendorUser.getId();
+        assertThatThrownBy(() -> sellerOrderService.getSellerOrderDetails(otherUserId, vendorSubNo))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        // Vendor cancels unpaid COD shipment -> restores ONLY itemId stock (6 -> 8); house product stock stays untouched
+        SellerOrderDetailResponse cancelledVendorSub = sellerOrderService.updateSellerOrderStatus(
+                vendorUser.getId(),
+                vendorSubNo,
+                new UpdateOrderStatusRequest(OrderStatus.CANCELLED, null, null, "Out of harvest")
+        );
+        assertThat(cancelledVendorSub.status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(productRepository.findById(itemId).orElseThrow().getStockQuantity()).isEqualTo(8);
+        // Initial stock for created.id() was 15 (line 129), minus 1 unit ordered above = 14 remaining.
+        assertThat(productRepository.findById(created.id()).orElseThrow().getStockQuantity()).isEqualTo(14);
+
+        // Admin fulfills ShopSphere Direct sub-order -> parent status derives cleanly from active shipment
+        adminOrderService.updateSellerOrderStatus(
+                splitOrder.orderNumber(),
+                houseSubNo,
+                new UpdateOrderStatusRequest(OrderStatus.CONFIRMED, null, null, null)
+        );
+        adminOrderService.updateSellerOrderStatus(
+                splitOrder.orderNumber(),
+                houseSubNo,
+                new UpdateOrderStatusRequest(OrderStatus.SHIPPED, "BLUEDART-55", "BlueDart", null)
+        );
+        OrderResponse reloaded = orderService.lookupGuestOrder(splitOrder.orderNumber(), "divya@shopsphere.test");
+        assertThat(reloaded.status()).isEqualTo(OrderStatus.SHIPPED);
+        assertThat(reloaded.fulfillmentSummary()).contains("2 seller shipments");
+
+        adminOrderService.updateSellerOrderStatus(
+                splitOrder.orderNumber(),
+                houseSubNo,
+                new UpdateOrderStatusRequest(OrderStatus.DELIVERED, null, null, null)
+        );
+        OrderResponse deliveredUnpaid = orderService.lookupGuestOrder(
+                splitOrder.orderNumber(), "divya@shopsphere.test"
+        );
+        assertThat(deliveredUnpaid.paymentStatus()).isEqualTo(PaymentStatus.UNPAID);
+        assertThat(deliveredUnpaid.sellerOrders())
+                .filteredOn(shipment -> shipment.subOrderNumber().equals(houseSubNo))
+                .singleElement()
+                .satisfies(shipment -> assertThat(shipment.paymentStatus()).isEqualTo(PaymentStatus.UNPAID));
+
+        BigDecimal payableAmount = reloaded.sellerOrders().stream()
+                .filter(shipment -> shipment.subOrderNumber().equals(houseSubNo))
+                .findFirst()
+                .orElseThrow()
+                .subtotalAmount();
+        codCollectionService.recordCollection(
+                splitOrder.orderNumber(), houseSubNo, payableAmount, adminUser
+        );
+        OrderResponse paidAfterCollection = orderService.lookupGuestOrder(
+                splitOrder.orderNumber(), "divya@shopsphere.test"
+        );
+        assertThat(paidAfterCollection.paymentStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(codCollectionRepository.count()).isEqualTo(1);
+        assertThat(paidAfterCollection.sellerOrders())
+                .filteredOn(shipment -> shipment.subOrderNumber().equals(houseSubNo))
+                .singleElement()
+                .satisfies(shipment -> {
+                    assertThat(shipment.paymentStatus()).isEqualTo(PaymentStatus.PAID);
+                    assertThat(shipment.codCollection().amount()).isEqualByComparingTo(payableAmount);
+                });
     }
 }

@@ -350,6 +350,67 @@ class OrderServiceTest {
     }
 
     @Test
+    void placeOrderSplitsMultiSellerCartIntoSellerOrdersAndSnapshotsCommissions() {
+        Seller directSeller = new Seller();
+        directSeller.setId(1L);
+        directSeller.setShopName(Seller.HOUSE_SELLER_NAME);
+        directSeller.setSlug(Seller.HOUSE_SELLER_SLUG);
+        directSeller.setHouseSeller(true);
+        directSeller.setApprovalStatus(SellerApprovalStatus.APPROVED);
+        directSeller.setActive(true);
+        directSeller.setCommissionRate(BigDecimal.ZERO);
+
+        Seller artisanSeller = new Seller();
+        artisanSeller.setId(2L);
+        artisanSeller.setShopName("Pollachi Naturals");
+        artisanSeller.setSlug("pollachi-naturals");
+        artisanSeller.setHouseSeller(false);
+        artisanSeller.setApprovalStatus(SellerApprovalStatus.APPROVED);
+        artisanSeller.setActive(true);
+        artisanSeller.setCommissionRate(new BigDecimal("10.00"));
+
+        Product p1 = product(1L, "House Adapter", "HSE-1", "ShopSphere", new BigDecimal("500.00"), 10, true);
+        p1.setSeller(directSeller);
+        Product p2 = product(2L, "Pollachi Honey", "POL-2", "Pollachi", new BigDecimal("300.00"), 10, true);
+        p2.setSeller(artisanSeller);
+
+        CreateOrderRequest request = new CreateOrderRequest(
+                "idem-split-200",
+                "Divya Menon",
+                "divya@example.com",
+                "+91 9876543210",
+                sampleAddress(),
+                List.of(new OrderItemRequest(1L, 1), new OrderItemRequest(2L, 2)),
+                PaymentMethod.COD
+        );
+
+        when(orderRepository.findByIdempotencyKey("idem-split-200")).thenReturn(Optional.empty());
+        when(orderNumberGenerator.nextOrderNumber()).thenReturn("SHOP-2026-000900");
+        when(productRepository.findAllByIdInForUpdate(List.of(1L, 2L))).thenReturn(List.of(p1, p2));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrderPlacementResult placement = orderService.placeOrder(request);
+        OrderResponse response = placement.order();
+
+        assertThat(placement.created()).isTrue();
+        assertThat(response.totalAmount()).isEqualByComparingTo("1100.00");
+        assertThat(response.sellerOrders()).hasSize(2);
+        assertThat(response.fulfillmentSummary()).contains("2 seller shipments");
+        assertThat(response.sellerOrders().get(0).subOrderNumber()).isEqualTo("SHOP-2026-000900-S1");
+        assertThat(response.sellerOrders().get(0).sellerName()).isEqualTo("ShopSphere Direct");
+        assertThat(response.sellerOrders().get(0).subtotalAmount()).isEqualByComparingTo("500.00");
+        assertThat(response.sellerOrders().get(1).subOrderNumber()).isEqualTo("SHOP-2026-000900-S2");
+        assertThat(response.sellerOrders().get(1).sellerName()).isEqualTo("Pollachi Naturals");
+        assertThat(response.sellerOrders().get(1).subtotalAmount()).isEqualByComparingTo("600.00");
+
+        ArgumentCaptor<Order> savedCaptor = ArgumentCaptor.forClass(Order.class);
+        verify(orderRepository).save(savedCaptor.capture());
+        assertThat(savedCaptor.getValue().getSellerOrders().get(1).getCommissionAmount()).isEqualByComparingTo("60.00");
+        assertThat(savedCaptor.getValue().getSellerOrders().get(1).getNetSellerAmount()).isEqualByComparingTo("540.00");
+    }
+
+    @Test
     void placeOrderRejectsRazorpayPaymentMethodWithoutLockingStock() {
         CreateOrderRequest razorpayOrderRequest = new CreateOrderRequest(
                 "idem-rzp-direct",

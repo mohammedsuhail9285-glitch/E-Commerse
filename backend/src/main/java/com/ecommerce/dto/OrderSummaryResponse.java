@@ -17,6 +17,31 @@ public record OrderSummaryResponse(
         PaymentStatus paymentStatus,
         Integer totalUnits,
         BigDecimal totalAmount,
-        Instant createdAt
+        Instant createdAt,
+        int sellerOrderCount,
+        String fulfillmentSummary
 ) {
+    public OrderSummaryResponse(
+            Long id,
+            String orderNumber,
+            OrderStatus status,
+            PaymentMethod paymentMethod,
+            PaymentStatus paymentStatus,
+            Integer totalUnits,
+            BigDecimal totalAmount,
+            Instant createdAt
+    ) {
+        this(
+                id,
+                orderNumber,
+                status,
+                paymentMethod,
+                paymentStatus,
+                totalUnits,
+                totalAmount,
+                createdAt,
+                1,
+                null
+        );
+    }
 }

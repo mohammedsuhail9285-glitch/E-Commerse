@@ -69,6 +69,7 @@ export function AdminDashboardView({
     razorpayOrders: 0,
     paidOrders: 0,
     unpaidOrders: 0,
+    partiallyPaidOrders: 0,
   };
 
   const statCards = [
@@ -82,7 +83,7 @@ export function AdminDashboardView({
     {
       label: 'Total Revenue',
       value: formatINR(safeStats.totalRevenue ?? 0),
-      hint: `From ${safeStats.paidOrders ?? 0} paid orders (unpaid COD excluded)`,
+      hint: `${safeStats.paidOrders ?? 0} fully paid · ${safeStats.partiallyPaidOrders ?? 0} partially paid; collected COD included`,
       icon: IndianRupee,
       iconClass: 'bg-emerald-50 text-emerald-600',
     },
@@ -313,7 +314,7 @@ export function AdminDashboardView({
                           <th className="px-3 py-2.5">Order</th>
                           <th className="px-3 py-2.5">Customer Email</th>
                           <th className="px-3 py-2.5">Date</th>
-                          <th className="px-3 py-2.5">Total</th>
+                          <th className="px-3 py-2.5">Checkout Total</th>
                           <th className="px-3 py-2.5">Payment</th>
                           <th className="px-3 py-2.5">Status</th>
                           <th className="px-3 py-2.5 text-right">Action</th>
@@ -372,6 +373,7 @@ export function AdminDashboardView({
                             </p>
                             <p className="mt-0.5 text-xs text-slate-600">{order.customerEmail}</p>
                           </div>
+                          <p className="mt-2 text-[11px] text-slate-400">Checkout total</p>
                           <span className="text-sm font-bold text-slate-900">
                             {formatINR(order.totalAmount)}
                           </span>

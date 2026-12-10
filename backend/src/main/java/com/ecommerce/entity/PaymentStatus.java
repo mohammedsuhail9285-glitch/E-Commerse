@@ -6,6 +6,7 @@ package com.ecommerce.entity;
 public enum PaymentStatus {
     PENDING,
     UNPAID,
+    PARTIALLY_PAID,
     PAID,
     FAILED,
     CANCELLED

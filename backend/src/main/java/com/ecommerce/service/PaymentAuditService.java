@@ -6,6 +6,7 @@ import com.ecommerce.entity.OrderStatus;
 import com.ecommerce.entity.Payment;
 import com.ecommerce.entity.PaymentStatus;
 import com.ecommerce.entity.Product;
+import com.ecommerce.entity.SellerOrder;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.PaymentRepository;
 import com.ecommerce.repository.ProductRepository;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.hibernate.Hibernate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -82,7 +84,8 @@ public class PaymentAuditService {
     }
 
     /**
-     * Releases reserved inventory exactly once when transitioning from PENDING_PAYMENT to CANCELLED.
+     * Releases reserved inventory exactly once when transitioning from PENDING_PAYMENT to CANCELLED,
+     * updating child seller shipments in lockstep.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void restoreInventoryAndCancelOrder(Order lockedOrder, String reason) {
@@ -92,6 +95,21 @@ public class PaymentAuditService {
         }
 
         restoreInventoryForOrder(lockedOrder);
+
+        Instant now = Instant.now();
+        Hibernate.initialize(lockedOrder.getSellerOrders());
+        for (SellerOrder subOrder : lockedOrder.getSellerOrders()) {
+            if (subOrder.getStatus() != OrderStatus.CANCELLED) {
+                OrderFulfillmentSupport.applySubOrderTransition(
+                        subOrder,
+                        OrderStatus.CANCELLED,
+                        null,
+                        null,
+                        reason,
+                        now
+                );
+            }
+        }
 
         lockedOrder.setStatus(OrderStatus.CANCELLED);
         lockedOrder.setPaymentStatus(PaymentStatus.CANCELLED);
@@ -116,8 +134,26 @@ public class PaymentAuditService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void restoreInventoryForOrder(Order lockedOrder) {
+        restoreQuantities(lockedOrder.getItems());
+    }
+
+    /**
+     * Locks product rows in ascending ID order and restores inventory strictly for one seller shipment.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void restoreInventoryForSellerOrder(SellerOrder subOrder) {
+        if (subOrder == null) {
+            return;
+        }
+        restoreQuantities(subOrder.getItems());
+    }
+
+    private void restoreQuantities(List<OrderItem> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
         Map<Long, Integer> restoreQuantities = new TreeMap<>();
-        for (OrderItem item : lockedOrder.getItems()) {
+        for (OrderItem item : items) {
             if (item.getProduct() != null && item.getProduct().getId() != null) {
                 restoreQuantities.merge(item.getProduct().getId(), item.getQuantity(), Integer::sum);
             }

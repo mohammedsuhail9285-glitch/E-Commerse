@@ -18,6 +18,7 @@ import com.ecommerce.repository.UserRepository;
 import com.ecommerce.service.AdminDashboardService;
 import com.ecommerce.service.AdminOrderService;
 import com.ecommerce.service.AuthService;
+import com.ecommerce.service.CodCollectionService;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import jakarta.servlet.http.Cookie;
@@ -84,6 +85,9 @@ class AdminPasswordChangeSecurityTest {
     @MockitoBean
     private AdminOrderService adminOrderService;
 
+    @MockitoBean
+    private CodCollectionService codCollectionService;
+
     private AtomicReference<User> storedAdmin;
 
     @BeforeEach
@@ -110,7 +114,7 @@ class AdminPasswordChangeSecurityTest {
                 });
         when(adminDashboardService.getDashboardStats()).thenReturn(
                 new AdminDashboardStatsResponse(
-                        0, BigDecimal.ZERO, 0, 8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+                        0, BigDecimal.ZERO, 0, 8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
                 )
         );
     }

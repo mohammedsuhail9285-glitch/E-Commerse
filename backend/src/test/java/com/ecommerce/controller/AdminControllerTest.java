@@ -22,6 +22,7 @@ import com.ecommerce.dto.AdminOrderDetailResponse;
 import com.ecommerce.dto.AdminOrderSummaryResponse;
 import com.ecommerce.dto.OrderItemResponse;
 import com.ecommerce.dto.PagedResponse;
+import com.ecommerce.dto.RecordCodCollectionRequest;
 import com.ecommerce.dto.ShippingAddressResponse;
 import com.ecommerce.entity.OrderStatus;
 import com.ecommerce.entity.PaymentMethod;
@@ -39,6 +40,7 @@ import com.ecommerce.security.ShopSphereUserDetailsService;
 import com.ecommerce.security.TokenRevocationService;
 import com.ecommerce.service.AdminDashboardService;
 import com.ecommerce.service.AdminOrderService;
+import com.ecommerce.service.CodCollectionService;
 import com.ecommerce.service.AuthService;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -71,6 +73,9 @@ class AdminControllerTest {
 
     @MockitoBean
     private AdminOrderService adminOrderService;
+
+    @MockitoBean
+    private CodCollectionService codCollectionService;
 
     @MockitoBean
     private AuthService authService;
@@ -135,7 +140,7 @@ class AdminControllerTest {
         AdminDashboardStatsResponse stats = new AdminDashboardStatsResponse(
                 12L, new BigDecimal("89990.00"), 6L, 10L, 9L,
                 4L, 1L, 3L, 2L, 1L, 2L, 2L, 1L,
-                7L, 5L, 5L, 5L
+                7L, 5L, 5L, 5L, 2L
         );
         when(adminDashboardService.getDashboardStats()).thenReturn(stats);
 
@@ -154,6 +159,7 @@ class AdminControllerTest {
                 eq(OrderStatus.PLACED),
                 eq(PaymentMethod.COD),
                 eq(PaymentStatus.UNPAID),
+                eq((Long) null),
                 eq("asc"),
                 eq(1),
                 eq(5)
@@ -261,6 +267,17 @@ class AdminControllerTest {
                         .content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.validationErrors.status").exists());
+
+        when(adminOrderService.updateSellerOrderStatus(eq("SHOP-2026-000001"), eq("SHOP-2026-000001-S1"), any()))
+                .thenReturn(confirmedDetail);
+
+        mockMvc.perform(patch("/api/admin/orders/SHOP-2026-000001/seller-orders/SHOP-2026-000001-S1/status")
+                        .with(user(admin))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"SHIPPED\",\"trackingNumber\":\"TRK-10\",\"carrierName\":\"Delhivery\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderNumber").value("SHOP-2026-000001"));
     }
 
     @Test
@@ -320,6 +337,52 @@ class AdminControllerTest {
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Current password is incorrect."));
+    }
+
+    @Test
+    void codCollectionEndpointRejectsAdminRequestWithoutCsrfToken() throws Exception {
+        ShopSphereUserDetails admin = principalFor(1L, "admin@example.com", Role.ADMIN);
+
+        mockMvc.perform(post("/api/admin/orders/SHOP-2026-000010/seller-orders/SHOP-2026-000010-S1/cod-collection")
+                        .with(user(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":10.00}"))
+                .andExpect(status().isForbidden());
+
+        org.mockito.Mockito.verifyNoInteractions(codCollectionService);
+    }
+
+    @Test
+    void onlyAdminsCanRecordCodCollectionAndActorComesFromAuthentication() throws Exception {
+        ShopSphereUserDetails admin = principalFor(1L, "admin@example.com", Role.ADMIN);
+        ShopSphereUserDetails customer = principalFor(5L, "customer@example.com", Role.CUSTOMER);
+        AdminOrderDetailResponse updated = new AdminOrderDetailResponse(
+                1L, "SHOP-2026-000010", OrderStatus.SHIPPED, PaymentMethod.COD,
+                PaymentStatus.PARTIALLY_PAID, "Test Buyer", "buyer@example.com", "9999999999", true,
+                new ShippingAddressResponse("1 Main St", null, "Coimbatore", "Tamil Nadu", "641001", "India"),
+                1, new BigDecimal("10.00"), new BigDecimal("10.00"), List.of(), null, null,
+                Instant.parse("2026-12-01T10:00:00Z"), Instant.parse("2026-12-01T10:00:00Z"), List.of()
+        );
+        when(adminOrderService.getOrderDetails("SHOP-2026-000010")).thenReturn(updated);
+
+        mockMvc.perform(post("/api/admin/orders/SHOP-2026-000010/seller-orders/SHOP-2026-000010-S1/cod-collection")
+                        .with(user(customer))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":10.00}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/admin/orders/SHOP-2026-000010/seller-orders/SHOP-2026-000010-S1/cod-collection")
+                        .with(user(admin))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":10.00}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentStatus").value("PARTIALLY_PAID"));
+
+        verify(codCollectionService).recordCollection(
+                "SHOP-2026-000010", "SHOP-2026-000010-S1", new BigDecimal("10.00"), admin.getUser()
+        );
     }
 
     private static ShopSphereUserDetails principalFor(Long id, String email, Role role) {

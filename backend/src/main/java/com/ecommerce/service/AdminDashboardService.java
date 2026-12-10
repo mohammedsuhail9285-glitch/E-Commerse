@@ -6,6 +6,7 @@ import com.ecommerce.entity.PaymentMethod;
 import com.ecommerce.entity.PaymentStatus;
 import com.ecommerce.entity.Role;
 import com.ecommerce.repository.OrderRepository;
+import com.ecommerce.repository.CodCollectionRepository;
 import com.ecommerce.repository.OrderRepository.OrderStatusCountProjection;
 import com.ecommerce.repository.OrderRepository.PaymentMethodCountProjection;
 import com.ecommerce.repository.ProductRepository;
@@ -28,15 +29,27 @@ public class AdminDashboardService {
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
     private final ProductRepository productRepository;
+    private final CodCollectionRepository codCollectionRepository;
 
     public AdminDashboardService(
             OrderRepository orderRepository,
             UserRepository userRepository,
             ProductRepository productRepository
     ) {
+        this(orderRepository, userRepository, productRepository, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AdminDashboardService(
+            OrderRepository orderRepository,
+            UserRepository userRepository,
+            ProductRepository productRepository,
+            CodCollectionRepository codCollectionRepository
+    ) {
         this.orderRepository = orderRepository;
         this.userRepository = userRepository;
         this.productRepository = productRepository;
+        this.codCollectionRepository = codCollectionRepository;
     }
 
     /**
@@ -68,6 +81,10 @@ public class AdminDashboardService {
         }
 
         BigDecimal rawRevenue = orderRepository.sumPaidOrderRevenue();
+        if (codCollectionRepository != null) {
+            rawRevenue = (rawRevenue != null ? rawRevenue : BigDecimal.ZERO)
+                    .add(codCollectionRepository.sumCollectedAmount());
+        }
         BigDecimal totalRevenue = (rawRevenue != null ? rawRevenue : BigDecimal.ZERO)
                 .setScale(2, RoundingMode.HALF_UP);
 
@@ -76,6 +93,7 @@ public class AdminDashboardService {
         long activeProducts = productRepository.countByActiveTrue();
         long paidOrders = orderRepository.countByPaymentStatus(PaymentStatus.PAID);
         long unpaidOrders = orderRepository.countByPaymentStatus(PaymentStatus.UNPAID);
+        long partiallyPaidOrders = orderRepository.countByPaymentStatus(PaymentStatus.PARTIALLY_PAID);
 
         long pendingPaymentOrders = statusCounts.get(OrderStatus.PENDING_PAYMENT);
         long placedOrders = statusCounts.get(OrderStatus.PLACED);
@@ -102,7 +120,8 @@ public class AdminDashboardService {
                 codOrders,
                 razorpayOrders,
                 paidOrders,
-                unpaidOrders
+                unpaidOrders,
+                partiallyPaidOrders
         );
     }
 }

@@ -12,6 +12,7 @@ import com.ecommerce.entity.PaymentMethod;
 import com.ecommerce.entity.PaymentStatus;
 import com.ecommerce.entity.Role;
 import com.ecommerce.repository.OrderRepository;
+import com.ecommerce.repository.CodCollectionRepository;
 import com.ecommerce.repository.OrderRepository.OrderStatusCountProjection;
 import com.ecommerce.repository.OrderRepository.PaymentMethodCountProjection;
 import com.ecommerce.repository.ProductRepository;
@@ -26,6 +27,7 @@ class AdminDashboardServiceTest {
     private OrderRepository orderRepository;
     private UserRepository userRepository;
     private ProductRepository productRepository;
+    private CodCollectionRepository codCollectionRepository;
     private AdminDashboardService adminDashboardService;
 
     @BeforeEach
@@ -33,7 +35,10 @@ class AdminDashboardServiceTest {
         orderRepository = mock(OrderRepository.class);
         userRepository = mock(UserRepository.class);
         productRepository = mock(ProductRepository.class);
-        adminDashboardService = new AdminDashboardService(orderRepository, userRepository, productRepository);
+        codCollectionRepository = mock(CodCollectionRepository.class);
+        adminDashboardService = new AdminDashboardService(
+                orderRepository, userRepository, productRepository, codCollectionRepository
+        );
     }
 
     @Test
@@ -53,16 +58,18 @@ class AdminDashboardServiceTest {
                 methodProjection(PaymentMethod.RAZORPAY, 8L)
         ));
         when(orderRepository.sumPaidOrderRevenue()).thenReturn(new BigDecimal("149995.50"));
+        when(codCollectionRepository.sumCollectedAmount()).thenReturn(new BigDecimal("20.00"));
         when(userRepository.countByRole(Role.CUSTOMER)).thenReturn(14L);
         when(productRepository.count()).thenReturn(22L);
         when(productRepository.countByActiveTrue()).thenReturn(19L);
         when(orderRepository.countByPaymentStatus(PaymentStatus.PAID)).thenReturn(8L);
         when(orderRepository.countByPaymentStatus(PaymentStatus.UNPAID)).thenReturn(7L);
+        when(orderRepository.countByPaymentStatus(PaymentStatus.PARTIALLY_PAID)).thenReturn(2L);
 
         AdminDashboardStatsResponse stats = adminDashboardService.getDashboardStats();
 
         assertThat(stats.totalOrders()).isEqualTo(18L);
-        assertThat(stats.totalRevenue()).isEqualByComparingTo("149995.50");
+        assertThat(stats.totalRevenue()).isEqualByComparingTo("150015.50");
         assertThat(stats.totalCustomers()).isEqualTo(14L);
         assertThat(stats.totalProducts()).isEqualTo(22L);
         assertThat(stats.activeProducts()).isEqualTo(19L);
@@ -78,11 +85,13 @@ class AdminDashboardServiceTest {
         assertThat(stats.razorpayOrders()).isEqualTo(8L);
         assertThat(stats.paidOrders()).isEqualTo(8L);
         assertThat(stats.unpaidOrders()).isEqualTo(7L);
+        assertThat(stats.partiallyPaidOrders()).isEqualTo(2L);
 
         verify(orderRepository, never()).findAll();
         verify(orderRepository).sumPaidOrderRevenue();
         verify(orderRepository).countOrdersGroupedByStatus();
         verify(orderRepository).countOrdersGroupedByPaymentMethod();
+        verify(codCollectionRepository).sumCollectedAmount();
     }
 
     @Test
@@ -90,11 +99,13 @@ class AdminDashboardServiceTest {
         when(orderRepository.countOrdersGroupedByStatus()).thenReturn(List.of());
         when(orderRepository.countOrdersGroupedByPaymentMethod()).thenReturn(List.of());
         when(orderRepository.sumPaidOrderRevenue()).thenReturn(null);
+        when(codCollectionRepository.sumCollectedAmount()).thenReturn(BigDecimal.ZERO);
         when(userRepository.countByRole(Role.CUSTOMER)).thenReturn(0L);
         when(productRepository.count()).thenReturn(0L);
         when(productRepository.countByActiveTrue()).thenReturn(0L);
         when(orderRepository.countByPaymentStatus(PaymentStatus.PAID)).thenReturn(0L);
         when(orderRepository.countByPaymentStatus(PaymentStatus.UNPAID)).thenReturn(0L);
+        when(orderRepository.countByPaymentStatus(PaymentStatus.PARTIALLY_PAID)).thenReturn(0L);
 
         AdminDashboardStatsResponse stats = adminDashboardService.getDashboardStats();
 

@@ -9,6 +9,7 @@ export function CartSummary({
   total,
   hasStockIssues,
   syncError = '',
+  sellerGroups = [],
 }) {
   const navigate = useNavigate();
   const canProceedToCheckout = availableUnits > 0 && !hasStockIssues && !syncError;
@@ -35,6 +36,27 @@ export function CartSummary({
           </div>
         )}
       </dl>
+
+      {sellerGroups.length > 1 && (
+        <div className="mt-4 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+          <p className="font-semibold text-slate-800">
+            Split Fulfilment Preview ({sellerGroups.length} sellers)
+          </p>
+          <p className="text-slate-600">
+            Items from multiple sellers are shipped separately by each seller under one checkout.
+          </p>
+          <ul className="space-y-1 pt-1">
+            {sellerGroups.map((group) => (
+              <li key={group.sellerKey} className="flex items-center justify-between text-slate-700">
+                <span className="truncate pr-2 font-medium">{group.sellerName}</span>
+                <span className="shrink-0 font-semibold text-slate-900">
+                  {formatINR(group.subtotal)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="mt-4 flex items-baseline justify-between">
         <span className="text-base font-semibold text-slate-900">Order Total</span>

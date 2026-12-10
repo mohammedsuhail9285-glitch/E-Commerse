@@ -3,20 +3,27 @@ package com.ecommerce.service;
 import com.ecommerce.dto.AdminOrderDetailResponse;
 import com.ecommerce.dto.AdminOrderSummaryResponse;
 import com.ecommerce.dto.PagedResponse;
+import com.ecommerce.dto.UpdateOrderStatusRequest;
 import com.ecommerce.entity.Order;
 import com.ecommerce.entity.OrderStatus;
+import com.ecommerce.entity.Payment;
 import com.ecommerce.entity.PaymentMethod;
 import com.ecommerce.entity.PaymentStatus;
+import com.ecommerce.entity.SellerOrder;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.ResourceNotFoundException;
 import com.ecommerce.mapper.OrderMapper;
 import com.ecommerce.repository.OrderRepository;
+import com.ecommerce.repository.PaymentRepository;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import org.hibernate.Hibernate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -27,7 +34,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Administrative order querying, filtering, detail inspection, and strict lifecycle
- * state-machine transitions with concurrency-safe stock restoration on cancellation.
+ * state-machine transitions across parent orders and seller-specific sub-orders with
+ * concurrency-safe stock restoration on cancellation.
  */
 @Service
 @Transactional(readOnly = true)
@@ -35,33 +43,54 @@ public class AdminOrderService {
 
     private static final int MAX_PAGE_SIZE = 50;
 
-    private static final Map<OrderStatus, List<OrderStatus>> ALLOWED_TRANSITIONS = Map.of(
-            OrderStatus.PENDING_PAYMENT, List.of(OrderStatus.CANCELLED),
-            OrderStatus.PLACED, List.of(OrderStatus.CONFIRMED, OrderStatus.CANCELLED),
-            OrderStatus.CONFIRMED, List.of(OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.CANCELLED),
-            OrderStatus.PROCESSING, List.of(OrderStatus.SHIPPED, OrderStatus.CANCELLED),
-            OrderStatus.SHIPPED, List.of(OrderStatus.DELIVERED),
-            OrderStatus.DELIVERED, List.of(),
-            OrderStatus.CANCELLED, List.of()
-    );
-
     private final OrderRepository orderRepository;
     private final PaymentAuditService paymentAuditService;
+    private final PaymentRepository paymentRepository;
+    private final CodCollectionService codCollectionService;
 
     public AdminOrderService(OrderRepository orderRepository, PaymentAuditService paymentAuditService) {
-        this.orderRepository = orderRepository;
-        this.paymentAuditService = paymentAuditService;
+        this(orderRepository, paymentAuditService, null, null);
     }
 
-    /**
-     * Retrieves paginated orders with optional search (order number / customer email),
-     * status/payment filters, and creation-date sorting.
-     */
+    public AdminOrderService(
+            OrderRepository orderRepository,
+            PaymentAuditService paymentAuditService,
+            PaymentRepository paymentRepository
+    ) {
+        this(orderRepository, paymentAuditService, paymentRepository, null);
+    }
+
+    @Autowired
+    public AdminOrderService(
+            OrderRepository orderRepository,
+            PaymentAuditService paymentAuditService,
+            PaymentRepository paymentRepository,
+            CodCollectionService codCollectionService
+    ) {
+        this.orderRepository = orderRepository;
+        this.paymentAuditService = paymentAuditService;
+        this.paymentRepository = paymentRepository;
+        this.codCollectionService = codCollectionService;
+    }
+
     public PagedResponse<AdminOrderSummaryResponse> getOrders(
             String search,
             OrderStatus status,
             PaymentMethod paymentMethod,
             PaymentStatus paymentStatus,
+            String sortDir,
+            int page,
+            int size
+    ) {
+        return getOrders(search, status, paymentMethod, paymentStatus, null, sortDir, page, size);
+    }
+
+    public PagedResponse<AdminOrderSummaryResponse> getOrders(
+            String search,
+            OrderStatus status,
+            PaymentMethod paymentMethod,
+            PaymentStatus paymentStatus,
+            Long sellerId,
             String sortDir,
             int page,
             int size
@@ -77,28 +106,30 @@ public class AdminOrderService {
         Sort sort = Sort.by(direction, "createdAt").and(Sort.by(direction, "id"));
         Pageable pageable = PageRequest.of(page, size, sort);
 
-        Specification<Order> spec = buildOrderSpecification(search, status, paymentMethod, paymentStatus);
+        Specification<Order> spec = buildOrderSpecification(
+                search,
+                status,
+                paymentMethod,
+                paymentStatus,
+                sellerId
+        );
         Page<AdminOrderSummaryResponse> mappedPage = orderRepository.findAll(spec, pageable)
-                .map(OrderMapper::toAdminSummaryResponse);
+                .map(order -> {
+                    Hibernate.initialize(order.getSellerOrders());
+                    return OrderMapper.toAdminSummaryResponse(order);
+                });
 
         return PagedResponse.from(mappedPage);
     }
 
-    /**
-     * Retrieves complete details and valid next transitions for a single order.
-     */
     public AdminOrderDetailResponse getOrderDetails(String orderNumber) {
         String normalized = normalizeOrderNumber(orderNumber);
         Order order = orderRepository.findByOrderNumberIgnoreCase(normalized)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found."));
-        return OrderMapper.toAdminDetailResponse(order, getAllowedNextStatuses(order.getStatus()));
+        initializeOrderGraph(order);
+        return buildAdminDetailResponse(order);
     }
 
-    /**
-     * Validates and applies an administrative order status transition under a pessimistic row lock.
-     * Cancelling an active unshipped order restores product inventory atomically once while leaving
-     * historical payment records and verified payment statuses intact.
-     */
     @Transactional
     public AdminOrderDetailResponse updateOrderStatus(String orderNumber, OrderStatus targetStatus) {
         if (targetStatus == null) {
@@ -109,7 +140,7 @@ public class AdminOrderService {
         Order lockedOrder = orderRepository.findByOrderNumberForUpdate(normalized)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found."));
 
-        Hibernate.initialize(lockedOrder.getItems());
+        initializeOrderGraph(lockedOrder);
         if (lockedOrder.getUser() != null) {
             Hibernate.initialize(lockedOrder.getUser());
         }
@@ -119,6 +150,188 @@ public class AdminOrderService {
             throw new BadRequestException("Order is already in status " + currentStatus + ".");
         }
 
+        List<SellerOrder> subOrders = lockedOrder.getSellerOrders();
+        if (subOrders == null || subOrders.isEmpty()) {
+            return applyLegacyFlatOrderTransition(lockedOrder, currentStatus, targetStatus);
+        }
+
+        Instant now = Instant.now();
+        if (targetStatus == OrderStatus.CANCELLED) {
+            if (currentStatus == OrderStatus.PENDING_PAYMENT) {
+                paymentAuditService.restoreInventoryAndCancelOrder(lockedOrder, "Cancelled by administrator");
+                return buildAdminDetailResponse(lockedOrder);
+            }
+
+            List<SellerOrder> activeSubOrders = subOrders.stream()
+                    .filter(so -> so.getStatus() != OrderStatus.CANCELLED)
+                    .toList();
+            if (activeSubOrders.isEmpty()) {
+                throw new BadRequestException("Order is already cancelled.");
+            }
+            for (SellerOrder subOrder : activeSubOrders) {
+                ensureCodShipmentNotCollected(lockedOrder, subOrder);
+            }
+            for (SellerOrder subOrder : activeSubOrders) {
+                if (subOrder.getStatus() == OrderStatus.SHIPPED || subOrder.getStatus() == OrderStatus.DELIVERED) {
+                    throw new BadRequestException(
+                            "Cannot cancel order because shipment " + subOrder.getSubOrderNumber()
+                                    + " is already " + subOrder.getStatus() + "."
+                    );
+                }
+            }
+            for (SellerOrder subOrder : activeSubOrders) {
+                paymentAuditService.restoreInventoryForSellerOrder(subOrder);
+                OrderFulfillmentSupport.applySubOrderTransition(
+                        subOrder,
+                        OrderStatus.CANCELLED,
+                        null,
+                        null,
+                        "Cancelled by administrator",
+                        now
+                );
+            }
+            OrderFulfillmentSupport.recalculateParentStatus(lockedOrder);
+            recalculateCodPaymentStatus(lockedOrder);
+            Order savedOrder = orderRepository.save(lockedOrder);
+            flagPaidCancellationReview(
+                    savedOrder,
+                    "Paid order cancelled by administrator; customer refund review required (manual until automated refunds are enabled)."
+            );
+            return buildAdminDetailResponse(savedOrder);
+        }
+
+        List<SellerOrder> activeSubOrders = subOrders.stream()
+                .filter(so -> so.getStatus() != OrderStatus.CANCELLED)
+                .toList();
+        if (activeSubOrders.isEmpty()) {
+            throw new BadRequestException("Cannot transition a cancelled order.");
+        }
+        for (SellerOrder subOrder : activeSubOrders) {
+            List<OrderStatus> allowed = OrderFulfillmentSupport.getAllowedNextStatusesForAdmin(subOrder.getStatus());
+            if (!allowed.contains(targetStatus)) {
+                throw new BadRequestException(
+                        "Cannot bulk transition order because shipment " + subOrder.getSubOrderNumber()
+                                + " (" + subOrder.getStatus() + ") cannot move to " + targetStatus
+                                + ". Update individual seller shipments instead."
+                );
+            }
+        }
+
+        for (SellerOrder subOrder : activeSubOrders) {
+            OrderFulfillmentSupport.applySubOrderTransition(
+                    subOrder,
+                    targetStatus,
+                    null,
+                    null,
+                    null,
+                    now
+            );
+        }
+        OrderFulfillmentSupport.recalculateParentStatus(lockedOrder);
+        Order savedOrder = orderRepository.save(lockedOrder);
+        return buildAdminDetailResponse(savedOrder);
+    }
+
+    /**
+     * Transitions an individual seller shipment within a parent order under a parent row lock,
+     * restoring stock strictly for that shipment on cancellation without marking paid orders settled.
+     */
+    @Transactional
+    public AdminOrderDetailResponse updateSellerOrderStatus(
+            String orderNumber,
+            String subOrderNumber,
+            UpdateOrderStatusRequest request
+    ) {
+        if (request == null || request.status() == null) {
+            throw new BadRequestException("Order status is required.");
+        }
+
+        String normalizedOrderNo = normalizeOrderNumber(orderNumber);
+        String normalizedSubNo = normalizeSubOrderNumber(subOrderNumber);
+
+        Order lockedOrder = orderRepository.findByOrderNumberForUpdate(normalizedOrderNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found."));
+
+        initializeOrderGraph(lockedOrder);
+        if (lockedOrder.getUser() != null) {
+            Hibernate.initialize(lockedOrder.getUser());
+        }
+
+        SellerOrder targetSubOrder = lockedOrder.getSellerOrders().stream()
+                .filter(so -> so.getSubOrderNumber().equalsIgnoreCase(normalizedSubNo))
+                .findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Seller shipment not found inside this order."));
+
+        OrderStatus currentSubStatus = targetSubOrder.getStatus();
+        OrderStatus targetStatus = request.status();
+        if (currentSubStatus == targetStatus) {
+            throw new BadRequestException("Shipment is already in status " + currentSubStatus + ".");
+        }
+
+        List<OrderStatus> allowedNext = OrderFulfillmentSupport.getAllowedNextStatusesForAdmin(currentSubStatus);
+        if (!allowedNext.contains(targetStatus)) {
+            throw new BadRequestException(
+                    "Invalid shipment status transition from " + currentSubStatus + " to " + targetStatus + "."
+            );
+        }
+
+        Instant now = Instant.now();
+        if (targetStatus == OrderStatus.CANCELLED) {
+            if (currentSubStatus == OrderStatus.PENDING_PAYMENT) {
+                if (lockedOrder.getSellerOrders().size() > 1) {
+                    throw new BadRequestException(
+                            "Pending-payment Razorpay orders cannot be partially cancelled per seller; cancel the parent order instead."
+                    );
+                }
+                paymentAuditService.restoreInventoryAndCancelOrder(lockedOrder, "Cancelled by administrator");
+                return buildAdminDetailResponse(lockedOrder);
+            }
+
+            ensureCodShipmentNotCollected(lockedOrder, targetSubOrder);
+
+            paymentAuditService.restoreInventoryForSellerOrder(targetSubOrder);
+            String reason = OrderFulfillmentSupport.normalizeOptional(request.cancellationReason());
+            OrderFulfillmentSupport.applySubOrderTransition(
+                    targetSubOrder,
+                    OrderStatus.CANCELLED,
+                    null,
+                    null,
+                    reason != null ? reason : "Cancelled by administrator",
+                    now
+            );
+            OrderFulfillmentSupport.recalculateParentStatus(lockedOrder);
+            recalculateCodPaymentStatus(lockedOrder);
+            Order savedOrder = orderRepository.save(lockedOrder);
+            flagPaidCancellationReview(
+                    savedOrder,
+                    "Paid shipment " + targetSubOrder.getSubOrderNumber()
+                            + " cancelled by administrator; customer refund review required."
+            );
+            return buildAdminDetailResponse(savedOrder);
+        }
+
+        OrderFulfillmentSupport.applySubOrderTransition(
+                targetSubOrder,
+                targetStatus,
+                request.trackingNumber(),
+                request.carrierName(),
+                null,
+                now
+        );
+        OrderFulfillmentSupport.recalculateParentStatus(lockedOrder);
+        Order savedOrder = orderRepository.save(lockedOrder);
+        return buildAdminDetailResponse(savedOrder);
+    }
+
+    public List<OrderStatus> getAllowedNextStatuses(OrderStatus currentStatus) {
+        return OrderFulfillmentSupport.getAllowedNextStatusesForAdmin(currentStatus);
+    }
+
+    private AdminOrderDetailResponse applyLegacyFlatOrderTransition(
+            Order lockedOrder,
+            OrderStatus currentStatus,
+            OrderStatus targetStatus
+    ) {
         List<OrderStatus> allowedNext = getAllowedNextStatuses(currentStatus);
         if (!allowedNext.contains(targetStatus)) {
             throw new BadRequestException(
@@ -135,30 +348,103 @@ public class AdminOrderService {
                 paymentAuditService.restoreInventoryForOrder(lockedOrder);
                 lockedOrder.setStatus(OrderStatus.CANCELLED);
                 savedOrder = orderRepository.save(lockedOrder);
+                flagPaidCancellationReview(
+                        savedOrder,
+                        "Paid order cancelled by administrator; customer refund review required."
+                );
             }
         } else {
             lockedOrder.setStatus(targetStatus);
             savedOrder = orderRepository.save(lockedOrder);
         }
 
-        return OrderMapper.toAdminDetailResponse(savedOrder, getAllowedNextStatuses(savedOrder.getStatus()));
+        return buildAdminDetailResponse(savedOrder);
     }
 
-    /**
-     * Exposes valid next transitions for the given current status.
-     */
-    public List<OrderStatus> getAllowedNextStatuses(OrderStatus currentStatus) {
-        if (currentStatus == null) {
+    private AdminOrderDetailResponse buildAdminDetailResponse(Order order) {
+        List<OrderStatus> allowedNext = computeBulkAllowedNextStatuses(order);
+        List<Payment> payments = paymentRepository != null
+                ? paymentRepository.findByOrderIdOrderByCreatedAtDesc(order.getId())
+                : List.of();
+        return OrderMapper.toAdminDetailResponse(order, allowedNext, payments);
+    }
+
+    private List<OrderStatus> computeBulkAllowedNextStatuses(Order order) {
+        List<SellerOrder> subOrders = order.getSellerOrders();
+        if (subOrders == null || subOrders.isEmpty()) {
+            return getAllowedNextStatuses(order.getStatus());
+        }
+        List<SellerOrder> active = subOrders.stream()
+                .filter(so -> so.getStatus() != OrderStatus.CANCELLED)
+                .toList();
+        if (active.isEmpty()) {
             return List.of();
         }
-        return ALLOWED_TRANSITIONS.getOrDefault(currentStatus, List.of());
+        List<OrderStatus> intersection = new ArrayList<>(
+                OrderFulfillmentSupport.getAllowedNextStatusesForAdmin(active.get(0).getStatus())
+        );
+        for (int i = 1; i < active.size(); i++) {
+            List<OrderStatus> allowedForSub = OrderFulfillmentSupport.getAllowedNextStatusesForAdmin(
+                    active.get(i).getStatus()
+            );
+            intersection.retainAll(allowedForSub);
+        }
+        if (order.getPaymentMethod() == PaymentMethod.COD
+                && active.stream().anyMatch(this::hasCodCollection)) {
+            intersection.remove(OrderStatus.CANCELLED);
+        }
+        return List.copyOf(intersection);
+    }
+
+    private void ensureCodShipmentNotCollected(Order parent, SellerOrder subOrder) {
+        if (parent.getPaymentMethod() == PaymentMethod.COD
+                && codCollectionService != null) {
+            codCollectionService.ensureNotCollected(subOrder);
+        }
+    }
+
+    private boolean hasCodCollection(SellerOrder subOrder) {
+        return subOrder.getCodCollection() != null;
+    }
+
+    private void recalculateCodPaymentStatus(Order order) {
+        if (codCollectionService != null && order.getPaymentMethod() == PaymentMethod.COD) {
+            codCollectionService.recalculateParentPaymentStatus(order);
+        }
+    }
+
+    private void flagPaidCancellationReview(Order order, String note) {
+        if (paymentRepository == null || order.getPaymentStatus() != PaymentStatus.PAID) {
+            return;
+        }
+        List<Payment> payments = paymentRepository.findByOrderIdOrderByCreatedAtDesc(order.getId());
+        boolean changed = false;
+        for (Payment payment : payments) {
+            if (payment.getStatus() == PaymentStatus.PAID) {
+                payment.flagManualReview(note);
+                changed = true;
+            }
+        }
+        if (changed) {
+            paymentRepository.saveAll(payments);
+        }
+    }
+
+    private static void initializeOrderGraph(Order order) {
+        Hibernate.initialize(order.getItems());
+        Hibernate.initialize(order.getSellerOrders());
+        for (SellerOrder subOrder : order.getSellerOrders()) {
+            Hibernate.initialize(subOrder.getItems());
+            Hibernate.initialize(subOrder.getSeller());
+        }
     }
 
     private Specification<Order> buildOrderSpecification(
             String search,
             OrderStatus status,
             PaymentMethod paymentMethod,
-            PaymentStatus paymentStatus
+            PaymentStatus paymentStatus,
+            Long sellerId
     ) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -191,6 +477,12 @@ public class AdminOrderService {
                 predicates.add(cb.equal(root.get("paymentStatus"), paymentStatus));
             }
 
+            if (sellerId != null) {
+                query.distinct(true);
+                Join<Order, SellerOrder> sellerOrdersJoin = root.join("sellerOrders", JoinType.INNER);
+                predicates.add(cb.equal(sellerOrdersJoin.get("seller").get("id"), sellerId));
+            }
+
             return cb.and(predicates.toArray(Predicate[]::new));
         };
     }
@@ -210,5 +502,12 @@ public class AdminOrderService {
             throw new BadRequestException("Order number is required.");
         }
         return orderNumber.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private static String normalizeSubOrderNumber(String subOrderNumber) {
+        if (subOrderNumber == null || subOrderNumber.isBlank()) {
+            throw new BadRequestException("Seller shipment number is required.");
+        }
+        return subOrderNumber.trim().toUpperCase(Locale.ROOT);
     }
 }

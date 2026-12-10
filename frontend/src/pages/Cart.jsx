@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { RefreshCw, Trash2 } from 'lucide-react';
 import { useCart } from '../hooks/useCart';
+import { groupItemsBySeller } from '../services/sellerOrderService';
 import CartItem from '../components/cart/CartItem';
 import CartSummary from '../components/cart/CartSummary';
 import CartEmptyState from '../components/cart/CartEmptyState';
@@ -129,6 +130,7 @@ export function Cart() {
               total={total}
               hasStockIssues={hasStockIssues}
               syncError={syncError}
+              sellerGroups={groupItemsBySeller(items)}
             />
           </div>
         </div>

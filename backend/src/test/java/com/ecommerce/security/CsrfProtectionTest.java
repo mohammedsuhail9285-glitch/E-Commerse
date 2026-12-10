@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -37,6 +38,7 @@ import com.ecommerce.entity.User;
 import com.ecommerce.service.AdminDashboardService;
 import com.ecommerce.service.AdminOrderService;
 import com.ecommerce.service.AuthService;
+import com.ecommerce.service.CodCollectionService;
 import com.ecommerce.service.AuthService.AuthResult;
 import com.ecommerce.service.OrderService;
 import com.ecommerce.service.OrderService.OrderPlacementResult;
@@ -114,6 +116,9 @@ class CsrfProtectionTest {
 
     @MockitoBean
     private AdminOrderService adminOrderService;
+
+    @MockitoBean
+    private CodCollectionService codCollectionService;
 
     @MockitoBean
     private ShopSphereUserDetailsService userDetailsService;
@@ -368,7 +373,8 @@ class CsrfProtectionTest {
         );
         when(orderService.placeOrder(any(), any())).thenReturn(new OrderPlacementResult(guestOrder, true));
         when(orderService.lookupGuestOrder("SHOP-2026-000002", "guest@example.com")).thenReturn(guestOrder);
-        when(paymentService.processWebhook(any(), any())).thenReturn("Webhook processed (payment.captured)");
+        when(paymentService.processWebhook(any(), any(), nullable(String.class)))
+                .thenReturn("Webhook processed (payment.captured)");
 
         String orderPayload = """
                 {

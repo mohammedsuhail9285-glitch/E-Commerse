@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { extractApiError, fetchMyOrders } from '../services/authService';
-import { formatPaymentMethodLabel, PAYMENT_METHODS } from '../services/orderService';
+import { formatPaymentMethodLabel, isOrderPaid, PAYMENT_METHODS } from '../services/orderService';
 import { formatINR } from '../utils/formatCurrency';
 import AlertBanner from '../components/common/AlertBanner';
 import Loading from '../components/common/Loading';
@@ -252,7 +252,7 @@ export function Account() {
             <div className="space-y-3">
               {orders.map((order) => {
                 const isCod = (order.paymentMethod || PAYMENT_METHODS.COD) === PAYMENT_METHODS.COD;
-                const isPaid = order.paymentStatus === 'PAID' || order.status === 'CONFIRMED';
+                const isPaid = isOrderPaid(order);
                 const isCancelled = order.status === 'CANCELLED' || order.paymentStatus === 'CANCELLED';
                 const isFailed = order.paymentStatus === 'FAILED';
                 const badgeClass = isPaid
@@ -276,18 +276,25 @@ export function Account() {
                           {formatPaymentMethodLabel(order.paymentMethod)}
                         </span>
                         <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${badgeClass}`}>
-                          {order.status} &bull; {order.paymentStatus || (isCod ? 'UNPAID' : 'PENDING')}
+                          {order.status} &bull; {(order.paymentStatus || (isCod ? 'UNPAID' : 'PENDING'))
+                            .toLowerCase().replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())}
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-slate-500">
                         Placed {order.createdAt ? DATE_FORMATTER.format(new Date(order.createdAt)) : 'recently'} &bull;{' '}
                         {order.totalUnits} {order.totalUnits === 1 ? 'unit' : 'units'}
+                        {order.sellerOrderCount > 1 && ` • ${order.sellerOrderCount} seller shipments`}
                       </p>
+                      {order.fulfillmentSummary && order.sellerOrderCount > 1 && (
+                        <p className="mt-1 text-xs font-medium text-indigo-700">
+                          {order.fulfillmentSummary}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex items-center justify-between gap-4 sm:justify-end">
                       <div className="text-left sm:text-right">
-                        <p className="text-xs text-slate-400">Total</p>
+                        <p className="text-xs text-slate-400">Original checkout total</p>
                         <p className="text-base font-bold text-slate-900">
                           {formatINR(order.totalAmount)}
                         </p>

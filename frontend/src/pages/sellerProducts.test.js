@@ -237,6 +237,7 @@ test('SellerProductsView locks mutations when seller is pending approval and Sel
         outOfStockProducts: 1,
         lowStockProducts: 2,
       },
+      orderStats: { paidNetEarnings: 22500 },
     }),
     '/seller/dashboard'
   );
@@ -245,6 +246,9 @@ test('SellerProductsView locks mutations when seller is pending approval and Sel
   assert.match(dashHtml, /Manage Products/);
   assert.match(dashHtml, /Total Listed/);
   assert.match(dashHtml, /Live on Store/);
+  assert.match(dashHtml, /Collected Sales After Commission/);
+  assert.match(dashHtml, /seller payouts are not tracked here/i);
+  assert.doesNotMatch(dashHtml, /Paid Net Earnings/);
 });
 
 test('ProductCard safely displays seller attribution when present without breaking legacy cards', () => {

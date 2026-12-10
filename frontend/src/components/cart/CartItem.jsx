@@ -56,6 +56,12 @@ export function CartItem({
               {product && (
                 <p className="mt-0.5 text-xs text-slate-500">
                   {product.brand} &bull; {product.category}
+                  {product.sellerName && (
+                    <>
+                      {' '}
+                      &bull; Sold by <span className="font-medium text-slate-700">{product.sellerName}</span>
+                    </>
+                  )}
                 </p>
               )}
 

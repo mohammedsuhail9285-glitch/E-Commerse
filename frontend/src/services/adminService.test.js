@@ -12,11 +12,14 @@ import {
   getPaymentStatusBadgeClass,
   getStatusActionMeta,
   updateAdminOrderStatus,
+  updateAdminSellerOrderStatus,
+  recordAdminCodCollection,
 } from './adminService.js';
 
 test('adminService fetches dashboard stats, filtered paginated orders, details, and status updates', async () => {
   const originalGet = api.get;
   const originalPatch = api.patch;
+  const originalPost = api.post;
   const calls = [];
 
   try {
@@ -34,6 +37,10 @@ test('adminService fetches dashboard stats, filtered paginated orders, details, 
     api.patch = async (url, body) => {
       calls.push({ method: 'PATCH', url, body });
       return { data: { orderNumber: 'SHOP-2026-000001', status: body.status } };
+    };
+    api.post = async (url, body) => {
+      calls.push({ method: 'POST', url, body });
+      return { data: { orderNumber: 'SHOP-2026-000001', paymentStatus: 'PARTIALLY_PAID' } };
     };
 
     const stats = await fetchAdminDashboardStats();
@@ -63,6 +70,16 @@ test('adminService fetches dashboard stats, filtered paginated orders, details, 
     await fetchAdminOrderDetails(' SHOP-2026-000001 ');
     const updated = await updateAdminOrderStatus(' SHOP-2026-000001 ', 'CONFIRMED');
     assert.equal(updated.status, 'CONFIRMED');
+    const updatedShipment = await updateAdminSellerOrderStatus(
+      ' SHOP-2026-000001 ',
+      ' SHOP-2026-000001-S15 ',
+      { status: 'SHIPPED', carrierName: ' BlueDart ', trackingNumber: ' BD-998877 ' }
+    );
+    assert.equal(updatedShipment.status, 'SHIPPED');
+    const collectionUpdate = await recordAdminCodCollection(
+      ' SHOP-2026-000001 ', ' SHOP-2026-000001-S15 ', 149.99
+    );
+    assert.equal(collectionUpdate.paymentStatus, 'PARTIALLY_PAID');
 
     assert.deepEqual(calls[0], { method: 'GET', url: '/admin/dashboard/stats', params: undefined });
     assert.deepEqual(calls[1], {
@@ -93,9 +110,25 @@ test('adminService fetches dashboard stats, filtered paginated orders, details, 
       url: '/admin/orders/SHOP-2026-000001/status',
       body: { status: 'CONFIRMED' },
     });
+    assert.deepEqual(calls[5], {
+      method: 'PATCH',
+      url: '/admin/orders/SHOP-2026-000001/seller-orders/SHOP-2026-000001-S15/status',
+      body: {
+        status: 'SHIPPED',
+        trackingNumber: 'BD-998877',
+        carrierName: 'BlueDart',
+        cancellationReason: null,
+      },
+    });
+    assert.deepEqual(calls[6], {
+      method: 'POST',
+      url: '/admin/orders/SHOP-2026-000001/seller-orders/SHOP-2026-000001-S15/cod-collection',
+      body: { amount: 149.99 },
+    });
   } finally {
     api.get = originalGet;
     api.patch = originalPatch;
+    api.post = originalPost;
   }
 });
 
@@ -105,6 +138,7 @@ test('adminService formats labels, badges, confirmation metadata, and error resp
   assert.equal(formatOrderStatusLabel('DELIVERED'), 'Delivered');
   assert.match(getOrderStatusBadgeClass('DELIVERED'), /emerald/);
   assert.match(getPaymentStatusBadgeClass('UNPAID'), /amber/);
+  assert.match(getPaymentStatusBadgeClass('PARTIALLY_PAID'), /violet/);
   assert.equal(formatAdminDate(null), '—');
   assert.notEqual(formatAdminDate('2026-12-04T10:00:00Z'), '—');
 

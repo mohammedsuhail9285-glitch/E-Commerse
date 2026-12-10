@@ -20,6 +20,7 @@ import com.ecommerce.dto.HealthResponse.DatabaseHealth;
 import com.ecommerce.service.AdminDashboardService;
 import com.ecommerce.service.AdminOrderService;
 import com.ecommerce.service.AuthService;
+import com.ecommerce.service.CodCollectionService;
 import com.ecommerce.service.HealthService;
 import com.ecommerce.service.OrderService;
 import java.time.Instant;
@@ -76,6 +77,9 @@ class CorsConfigurationTest {
 
     @MockitoBean
     private AdminOrderService adminOrderService;
+
+    @MockitoBean
+    private CodCollectionService codCollectionService;
 
     @MockitoBean
     private ShopSphereUserDetailsService userDetailsService;

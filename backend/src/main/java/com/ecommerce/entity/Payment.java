@@ -80,6 +80,12 @@ public class Payment {
     @Column(name = "verified_at")
     private Instant verifiedAt;
 
+    @Column(name = "manual_review_required", nullable = false)
+    private Boolean manualReviewRequired = Boolean.FALSE;
+
+    @Column(name = "manual_review_reason", length = 500)
+    private String manualReviewReason;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -201,6 +207,27 @@ public class Payment {
 
     public void setVerifiedAt(Instant verifiedAt) {
         this.verifiedAt = verifiedAt;
+    }
+
+    public Boolean getManualReviewRequired() {
+        return manualReviewRequired;
+    }
+
+    public void setManualReviewRequired(Boolean manualReviewRequired) {
+        this.manualReviewRequired = manualReviewRequired;
+    }
+
+    public String getManualReviewReason() {
+        return manualReviewReason;
+    }
+
+    public void setManualReviewReason(String manualReviewReason) {
+        this.manualReviewReason = manualReviewReason;
+    }
+
+    public void flagManualReview(String reason) {
+        this.manualReviewRequired = Boolean.TRUE;
+        this.manualReviewReason = reason;
     }
 
     public Instant getCreatedAt() {

@@ -3,6 +3,7 @@ package com.ecommerce.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
+import jakarta.persistence.ForeignKey;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -21,7 +22,9 @@ import java.math.BigDecimal;
         name = "order_items",
         indexes = {
                 @Index(name = "idx_order_items_order_id", columnList = "order_id"),
-                @Index(name = "idx_order_items_product_id", columnList = "product_id")
+                @Index(name = "idx_order_items_product_id", columnList = "product_id"),
+                @Index(name = "idx_order_items_seller_order_id", columnList = "seller_order_id"),
+                @Index(name = "idx_order_items_seller_id", columnList = "seller_id")
         }
 )
 public class OrderItem {
@@ -33,6 +36,25 @@ public class OrderItem {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "order_id", nullable = false)
     private Order order;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "seller_order_id",
+            nullable = false,
+            foreignKey = @ForeignKey(name = "fk_order_items_seller_order")
+    )
+    private SellerOrder sellerOrder;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "seller_id",
+            nullable = false,
+            foreignKey = @ForeignKey(name = "fk_order_items_seller")
+    )
+    private Seller seller;
+
+    @Column(name = "seller_name", nullable = false, length = 150)
+    private String sellerName;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "product_id", nullable = false)
@@ -76,6 +98,30 @@ public class OrderItem {
 
     public void setOrder(Order order) {
         this.order = order;
+    }
+
+    public SellerOrder getSellerOrder() {
+        return sellerOrder;
+    }
+
+    public void setSellerOrder(SellerOrder sellerOrder) {
+        this.sellerOrder = sellerOrder;
+    }
+
+    public Seller getSeller() {
+        return seller;
+    }
+
+    public void setSeller(Seller seller) {
+        this.seller = seller;
+    }
+
+    public String getSellerName() {
+        return sellerName;
+    }
+
+    public void setSellerName(String sellerName) {
+        this.sellerName = sellerName;
     }
 
     public Product getProduct() {

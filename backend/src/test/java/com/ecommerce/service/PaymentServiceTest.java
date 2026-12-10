@@ -23,7 +23,10 @@ import com.ecommerce.entity.OrderStatus;
 import com.ecommerce.entity.Payment;
 import com.ecommerce.entity.PaymentMethod;
 import com.ecommerce.entity.PaymentStatus;
+import com.ecommerce.entity.PaymentWebhookEvent;
 import com.ecommerce.entity.Role;
+import com.ecommerce.entity.Seller;
+import com.ecommerce.entity.SellerOrder;
 import com.ecommerce.entity.ShippingAddress;
 import com.ecommerce.entity.User;
 import com.ecommerce.exception.BadRequestException;
@@ -31,6 +34,7 @@ import com.ecommerce.exception.DuplicateResourceException;
 import com.ecommerce.exception.ForbiddenOperationException;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.PaymentRepository;
+import com.ecommerce.repository.PaymentWebhookEventRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -44,6 +48,7 @@ class PaymentServiceTest {
     private OrderRepository orderRepository;
     private PaymentRepository paymentRepository;
     private PaymentAuditService paymentAuditService;
+    private PaymentWebhookEventRepository webhookEventRepository;
     private RazorpayGateway razorpayGateway;
     private PaymentService paymentService;
 
@@ -53,12 +58,14 @@ class PaymentServiceTest {
         orderRepository = mock(OrderRepository.class);
         paymentRepository = mock(PaymentRepository.class);
         paymentAuditService = mock(PaymentAuditService.class);
+        webhookEventRepository = mock(PaymentWebhookEventRepository.class);
         razorpayGateway = mock(RazorpayGateway.class);
         paymentService = new PaymentService(
                 orderService,
                 orderRepository,
                 paymentRepository,
                 paymentAuditService,
+                webhookEventRepository,
                 razorpayGateway,
                 15L
         );
@@ -295,6 +302,94 @@ class PaymentServiceTest {
         assertThat(guestOrder.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
         assertThat(guestOrder.getStatus()).isEqualTo(OrderStatus.CONFIRMED);
         assertThat(payment.getRazorpayPaymentId()).isEqualTo("pay_hook_106");
+    }
+
+    @Test
+    void verifyPaymentConfirmsSplitSellerOrdersAndWebhookDeduplicatesAndFlagsLateCaptures() {
+        User alice = customer(10L, "alice@example.com");
+        Order order = pendingOrder("SHOP-2026-000410", alice, new BigDecimal("900.00"));
+        Seller sellerOne = new Seller();
+        sellerOne.setId(1L);
+        sellerOne.setShopName("ShopSphere Direct");
+        Seller sellerTwo = new Seller();
+        sellerTwo.setId(2L);
+        sellerTwo.setShopName("Pollachi Organics");
+
+        SellerOrder sub1 = new SellerOrder();
+        sub1.setId(1L);
+        sub1.setSubOrderNumber("SHOP-2026-000410-S1");
+        sub1.setSeller(sellerOne);
+        sub1.setSellerNameSnapshot("ShopSphere Direct");
+        sub1.setStatus(OrderStatus.PENDING_PAYMENT);
+        sub1.setTotalUnits(1);
+        sub1.setSubtotalAmount(new BigDecimal("400.00"));
+        sub1.setNetSellerAmount(new BigDecimal("400.00"));
+
+        SellerOrder sub2 = new SellerOrder();
+        sub2.setId(2L);
+        sub2.setSubOrderNumber("SHOP-2026-000410-S2");
+        sub2.setSeller(sellerTwo);
+        sub2.setSellerNameSnapshot("Pollachi Organics");
+        sub2.setStatus(OrderStatus.PENDING_PAYMENT);
+        sub2.setTotalUnits(1);
+        sub2.setSubtotalAmount(new BigDecimal("500.00"));
+        sub2.setNetSellerAmount(new BigDecimal("500.00"));
+        order.addSellerOrder(sub1);
+        order.addSellerOrder(sub2);
+
+        Payment attempt = new Payment();
+        attempt.setId(55L);
+        attempt.setOrder(order);
+        attempt.setRazorpayOrderId("order_rzp_410");
+        attempt.setAmountInr(new BigDecimal("900.00"));
+        attempt.setAmountPaise(90000L);
+        attempt.setStatus(PaymentStatus.PENDING);
+
+        when(orderRepository.findByOrderNumberForUpdate("SHOP-2026-000410")).thenReturn(Optional.of(order));
+        when(paymentRepository.findByRazorpayOrderId("order_rzp_410")).thenReturn(Optional.of(attempt));
+        when(paymentRepository.findByRazorpayPaymentId("pay_rzp_410")).thenReturn(Optional.empty());
+        when(razorpayGateway.verifyPaymentSignature("order_rzp_410", "pay_rzp_410", "sig_410")).thenReturn(true);
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PaymentResponse verified = paymentService.verifyPayment(
+                new VerifyPaymentRequest("SHOP-2026-000410", "order_rzp_410", "pay_rzp_410", "sig_410", null),
+                alice
+        );
+
+        assertThat(verified.verified()).isTrue();
+        assertThat(verified.order().status()).isEqualTo(OrderStatus.CONFIRMED);
+        assertThat(sub1.getStatus()).isEqualTo(OrderStatus.CONFIRMED);
+        assertThat(sub1.getConfirmedAt()).isNotNull();
+        assertThat(sub2.getStatus()).isEqualTo(OrderStatus.CONFIRMED);
+        assertThat(sub2.getConfirmedAt()).isNotNull();
+
+        // Duplicate webhook event_id must be ignored idempotently
+        when(razorpayGateway.verifyWebhookSignature(any(), any())).thenReturn(true);
+        when(webhookEventRepository.existsByEventId("evt_dup_1")).thenReturn(true);
+        String dupOutcome = paymentService.processWebhook(
+                "{\"event\":\"payment.captured\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_rzp_410\",\"order_id\":\"order_rzp_410\",\"amount\":90000}}}}",
+                "sig",
+                "evt_dup_1"
+        );
+        assertThat(dupOutcome).contains("duplicate event");
+
+        // Late capture after expiry cancellation must flag manualReviewRequired without reopening cancelled order
+        order.setStatus(OrderStatus.CANCELLED);
+        order.setPaymentStatus(PaymentStatus.CANCELLED);
+        attempt.setStatus(PaymentStatus.CANCELLED);
+        when(webhookEventRepository.existsByEventId("evt_late_2")).thenReturn(false);
+
+        String lateOutcome = paymentService.processWebhook(
+                "{\"event\":\"payment.captured\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_late_410\",\"order_id\":\"order_rzp_410\",\"amount\":90000}}}}",
+                "sig",
+                "evt_late_2"
+        );
+        assertThat(lateOutcome).contains("late capture after cancellation");
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(attempt.getManualReviewRequired()).isTrue();
+        assertThat(attempt.getManualReviewReason()).contains("manual refund review required");
+        verify(webhookEventRepository).saveAndFlush(any(PaymentWebhookEvent.class));
     }
 
     @Test

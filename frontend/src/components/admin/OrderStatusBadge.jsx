@@ -1,5 +1,6 @@
 import {
   formatOrderStatusLabel,
+  formatPaymentStatusLabel,
   getOrderStatusBadgeClass,
   getPaymentStatusBadgeClass,
 } from '../../services/adminService.js';
@@ -24,7 +25,7 @@ export function PaymentStatusBadge({ paymentStatus }) {
         display
       )}`}
     >
-      {display}
+      {formatPaymentStatusLabel(display)}
     </span>
   );
 }

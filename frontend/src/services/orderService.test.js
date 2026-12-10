@@ -8,6 +8,7 @@ import {
   extractApiError,
   formatPaymentMethodLabel,
   getLastOrderReference,
+  isOrderPaid,
   lookupGuestOrder,
   mapBackendOrderValidationErrors,
   placeOrder,
@@ -133,6 +134,12 @@ test('buildCreateOrderPayload supports explicit RAZORPAY method and formats meth
   assert.equal(formatPaymentMethodLabel('COD'), 'Cash on Delivery (COD)');
   assert.equal(formatPaymentMethodLabel(undefined), 'Cash on Delivery (COD)');
   assert.equal(formatPaymentMethodLabel('RAZORPAY'), 'Online Payment (Razorpay)');
+});
+
+test('isOrderPaid follows payment status and does not treat confirmed COD fulfilment as paid', () => {
+  assert.equal(isOrderPaid({ paymentMethod: 'COD', paymentStatus: 'UNPAID', status: 'CONFIRMED' }), false);
+  assert.equal(isOrderPaid({ paymentMethod: 'RAZORPAY', paymentStatus: 'PAID', status: 'CONFIRMED' }), true);
+  assert.equal(isOrderPaid(null), false);
 });
 
 test('placeOrder and lookupGuestOrder post expected payloads and preserve API error details', async () => {

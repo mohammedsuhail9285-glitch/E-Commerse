@@ -83,9 +83,10 @@ public class PaymentController {
     @PostMapping("/webhook")
     public ResponseEntity<Map<String, String>> handleWebhook(
             @RequestBody String rawPayload,
-            @RequestHeader(value = "X-Razorpay-Signature", required = false) String signatureHeader
+            @RequestHeader(value = "X-Razorpay-Signature", required = false) String signatureHeader,
+            @RequestHeader(value = "X-Razorpay-Event-Id", required = false) String eventIdHeader
     ) {
-        String outcome = paymentService.processWebhook(rawPayload, signatureHeader);
+        String outcome = paymentService.processWebhook(rawPayload, signatureHeader, eventIdHeader);
         return ResponseEntity.ok(Map.of("status", outcome));
     }
 }

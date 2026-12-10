@@ -19,7 +19,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
 /**
- * Verifies that after Flyway executes V1+V2+V3, starting Hibernate with {@code ddl-auto=update}
+ * Verifies that after Flyway executes V1 through V6, starting Hibernate with {@code ddl-auto=update}
  * creates zero redundant unique constraints or duplicate indexes on {@code sellers}, {@code seller_kyc_documents},
  * and {@code products}.
  */
@@ -54,6 +54,15 @@ class FlywayHibernateSchemaSyncTest {
                 .contains("uk_seller_kyc_seller_doc_type", "fk_seller_kyc_seller", "fk_seller_kyc_verified_by");
         assertThat(snapshotHolder.productsConstraintsBefore)
                 .contains("fk_products_seller", "fk_products_moderated_by_admin", "products_approval_status_check");
+        assertThat(snapshotHolder.sellerOrdersConstraintsBefore)
+                .contains("uk_seller_orders_sub_order_number", "uk_seller_orders_parent_seller", "fk_seller_orders_parent_order", "fk_seller_orders_seller");
+        assertThat(snapshotHolder.orderItemsConstraintsBefore)
+                .contains("fk_order_items_seller_order", "fk_order_items_seller");
+        assertThat(snapshotHolder.webhookEventsConstraintsBefore)
+                .contains("uk_payment_webhook_events_event_id");
+        assertThat(snapshotHolder.codCollectionsConstraintsBefore)
+                .contains("uk_cod_collections_seller_order", "fk_cod_collections_seller_order",
+                        "fk_cod_collections_collected_by_user", "cod_collections_amount_positive");
 
         try (Connection conn = dataSource.getConnection()) {
             List<String> sellersConstraintsAfter = querySingleColumn(conn, """
@@ -86,6 +95,56 @@ class FlywayHibernateSchemaSyncTest {
                     WHERE LOWER(table_name) = 'products'
                     ORDER BY index_name
                     """);
+            List<String> sellerOrdersConstraintsAfter = querySingleColumn(conn, """
+                    SELECT constraint_name FROM information_schema.table_constraints
+                    WHERE LOWER(table_name) = 'seller_orders'
+                    ORDER BY constraint_name
+                    """);
+            List<String> sellerOrdersIndexesAfter = querySingleColumn(conn, """
+                    SELECT index_name FROM information_schema.indexes
+                    WHERE LOWER(table_name) = 'seller_orders'
+                    ORDER BY index_name
+                    """);
+            List<String> orderItemsConstraintsAfter = querySingleColumn(conn, """
+                    SELECT constraint_name FROM information_schema.table_constraints
+                    WHERE LOWER(table_name) = 'order_items'
+                    ORDER BY constraint_name
+                    """);
+            List<String> orderItemsIndexesAfter = querySingleColumn(conn, """
+                    SELECT index_name FROM information_schema.indexes
+                    WHERE LOWER(table_name) = 'order_items'
+                    ORDER BY index_name
+                    """);
+            List<String> paymentsConstraintsAfter = querySingleColumn(conn, """
+                    SELECT constraint_name FROM information_schema.table_constraints
+                    WHERE LOWER(table_name) = 'payments'
+                    ORDER BY constraint_name
+                    """);
+            List<String> paymentsIndexesAfter = querySingleColumn(conn, """
+                    SELECT index_name FROM information_schema.indexes
+                    WHERE LOWER(table_name) = 'payments'
+                    ORDER BY index_name
+                    """);
+            List<String> webhookEventsConstraintsAfter = querySingleColumn(conn, """
+                    SELECT constraint_name FROM information_schema.table_constraints
+                    WHERE LOWER(table_name) = 'payment_webhook_events'
+                    ORDER BY constraint_name
+                    """);
+            List<String> webhookEventsIndexesAfter = querySingleColumn(conn, """
+                    SELECT index_name FROM information_schema.indexes
+                    WHERE LOWER(table_name) = 'payment_webhook_events'
+                    ORDER BY index_name
+                    """);
+            List<String> codCollectionsConstraintsAfter = querySingleColumn(conn, """
+                    SELECT constraint_name FROM information_schema.table_constraints
+                    WHERE LOWER(table_name) = 'cod_collections'
+                    ORDER BY constraint_name
+                    """);
+            List<String> codCollectionsIndexesAfter = querySingleColumn(conn, """
+                    SELECT index_name FROM information_schema.indexes
+                    WHERE LOWER(table_name) = 'cod_collections'
+                    ORDER BY index_name
+                    """);
 
             assertThat(sellersConstraintsAfter).containsExactlyElementsOf(snapshotHolder.sellersConstraintsBefore);
             assertThat(sellersIndexesAfter).containsExactlyElementsOf(snapshotHolder.sellersIndexesBefore);
@@ -93,6 +152,16 @@ class FlywayHibernateSchemaSyncTest {
             assertThat(kycIndexesAfter).containsExactlyElementsOf(snapshotHolder.kycIndexesBefore);
             assertThat(productsConstraintsAfter).containsExactlyElementsOf(snapshotHolder.productsConstraintsBefore);
             assertThat(productsIndexesAfter).containsExactlyElementsOf(snapshotHolder.productsIndexesBefore);
+            assertThat(sellerOrdersConstraintsAfter).containsExactlyElementsOf(snapshotHolder.sellerOrdersConstraintsBefore);
+            assertThat(sellerOrdersIndexesAfter).containsExactlyElementsOf(snapshotHolder.sellerOrdersIndexesBefore);
+            assertThat(orderItemsConstraintsAfter).containsExactlyElementsOf(snapshotHolder.orderItemsConstraintsBefore);
+            assertThat(orderItemsIndexesAfter).containsExactlyElementsOf(snapshotHolder.orderItemsIndexesBefore);
+            assertThat(paymentsConstraintsAfter).containsExactlyElementsOf(snapshotHolder.paymentsConstraintsBefore);
+            assertThat(paymentsIndexesAfter).containsExactlyElementsOf(snapshotHolder.paymentsIndexesBefore);
+            assertThat(webhookEventsConstraintsAfter).containsExactlyElementsOf(snapshotHolder.webhookEventsConstraintsBefore);
+            assertThat(webhookEventsIndexesAfter).containsExactlyElementsOf(snapshotHolder.webhookEventsIndexesBefore);
+            assertThat(codCollectionsConstraintsAfter).containsExactlyElementsOf(snapshotHolder.codCollectionsConstraintsBefore);
+            assertThat(codCollectionsIndexesAfter).containsExactlyElementsOf(snapshotHolder.codCollectionsIndexesBefore);
         }
     }
 
@@ -142,6 +211,56 @@ class FlywayHibernateSchemaSyncTest {
                             WHERE LOWER(table_name) = 'products'
                             ORDER BY index_name
                             """));
+                    holder.sellerOrdersConstraintsBefore.addAll(querySingleColumn(conn, """
+                            SELECT constraint_name FROM information_schema.table_constraints
+                            WHERE LOWER(table_name) = 'seller_orders'
+                            ORDER BY constraint_name
+                            """));
+                    holder.sellerOrdersIndexesBefore.addAll(querySingleColumn(conn, """
+                            SELECT index_name FROM information_schema.indexes
+                            WHERE LOWER(table_name) = 'seller_orders'
+                            ORDER BY index_name
+                            """));
+                    holder.orderItemsConstraintsBefore.addAll(querySingleColumn(conn, """
+                            SELECT constraint_name FROM information_schema.table_constraints
+                            WHERE LOWER(table_name) = 'order_items'
+                            ORDER BY constraint_name
+                            """));
+                    holder.orderItemsIndexesBefore.addAll(querySingleColumn(conn, """
+                            SELECT index_name FROM information_schema.indexes
+                            WHERE LOWER(table_name) = 'order_items'
+                            ORDER BY index_name
+                            """));
+                    holder.paymentsConstraintsBefore.addAll(querySingleColumn(conn, """
+                            SELECT constraint_name FROM information_schema.table_constraints
+                            WHERE LOWER(table_name) = 'payments'
+                            ORDER BY constraint_name
+                            """));
+                    holder.paymentsIndexesBefore.addAll(querySingleColumn(conn, """
+                            SELECT index_name FROM information_schema.indexes
+                            WHERE LOWER(table_name) = 'payments'
+                            ORDER BY index_name
+                            """));
+                    holder.webhookEventsConstraintsBefore.addAll(querySingleColumn(conn, """
+                            SELECT constraint_name FROM information_schema.table_constraints
+                            WHERE LOWER(table_name) = 'payment_webhook_events'
+                            ORDER BY constraint_name
+                            """));
+                    holder.webhookEventsIndexesBefore.addAll(querySingleColumn(conn, """
+                            SELECT index_name FROM information_schema.indexes
+                            WHERE LOWER(table_name) = 'payment_webhook_events'
+                            ORDER BY index_name
+                            """));
+                    holder.codCollectionsConstraintsBefore.addAll(querySingleColumn(conn, """
+                            SELECT constraint_name FROM information_schema.table_constraints
+                            WHERE LOWER(table_name) = 'cod_collections'
+                            ORDER BY constraint_name
+                            """));
+                    holder.codCollectionsIndexesBefore.addAll(querySingleColumn(conn, """
+                            SELECT index_name FROM information_schema.indexes
+                            WHERE LOWER(table_name) = 'cod_collections'
+                            ORDER BY index_name
+                            """));
                 } catch (Exception ex) {
                     throw new IllegalStateException("Failed to snapshot schema metadata after Flyway migration", ex);
                 }
@@ -156,6 +275,16 @@ class FlywayHibernateSchemaSyncTest {
         final List<String> kycIndexesBefore = new CopyOnWriteArrayList<>();
         final List<String> productsConstraintsBefore = new CopyOnWriteArrayList<>();
         final List<String> productsIndexesBefore = new CopyOnWriteArrayList<>();
+        final List<String> sellerOrdersConstraintsBefore = new CopyOnWriteArrayList<>();
+        final List<String> sellerOrdersIndexesBefore = new CopyOnWriteArrayList<>();
+        final List<String> orderItemsConstraintsBefore = new CopyOnWriteArrayList<>();
+        final List<String> orderItemsIndexesBefore = new CopyOnWriteArrayList<>();
+        final List<String> paymentsConstraintsBefore = new CopyOnWriteArrayList<>();
+        final List<String> paymentsIndexesBefore = new CopyOnWriteArrayList<>();
+        final List<String> webhookEventsConstraintsBefore = new CopyOnWriteArrayList<>();
+        final List<String> webhookEventsIndexesBefore = new CopyOnWriteArrayList<>();
+        final List<String> codCollectionsConstraintsBefore = new CopyOnWriteArrayList<>();
+        final List<String> codCollectionsIndexesBefore = new CopyOnWriteArrayList<>();
     }
 
     private static List<String> querySingleColumn(Connection conn, String sql) throws Exception {

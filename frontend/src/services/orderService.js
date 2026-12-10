@@ -15,6 +15,13 @@ export function formatPaymentMethodLabel(paymentMethod) {
   return 'Cash on Delivery (COD)';
 }
 
+/**
+ * Payment completion is independent of fulfilment status, especially for COD orders.
+ */
+export function isOrderPaid(order) {
+  return order?.paymentStatus === 'PAID';
+}
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_ALLOWED_PATTERN = /^[0-9+\-()\s]{7,20}$/;
 const POSTAL_PATTERN = /^[A-Za-z0-9\s-]{4,12}$/;

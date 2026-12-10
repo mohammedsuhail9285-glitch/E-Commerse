@@ -12,12 +12,16 @@ import static org.mockito.Mockito.when;
 import com.ecommerce.dto.AdminOrderDetailResponse;
 import com.ecommerce.dto.AdminOrderSummaryResponse;
 import com.ecommerce.dto.PagedResponse;
+import com.ecommerce.dto.UpdateOrderStatusRequest;
 import com.ecommerce.entity.Order;
 import com.ecommerce.entity.OrderItem;
 import com.ecommerce.entity.OrderStatus;
+import com.ecommerce.entity.Payment;
 import com.ecommerce.entity.PaymentMethod;
 import com.ecommerce.entity.PaymentStatus;
 import com.ecommerce.entity.Product;
+import com.ecommerce.entity.Seller;
+import com.ecommerce.entity.SellerOrder;
 import com.ecommerce.entity.ShippingAddress;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.ResourceNotFoundException;
@@ -56,7 +60,7 @@ class AdminOrderServiceTest {
         paymentRepository = mock(PaymentRepository.class);
         productRepository = mock(ProductRepository.class);
         paymentAuditService = new PaymentAuditService(orderRepository, paymentRepository, productRepository);
-        adminOrderService = new AdminOrderService(orderRepository, paymentAuditService);
+        adminOrderService = new AdminOrderService(orderRepository, paymentAuditService, paymentRepository);
     }
 
     @Test
@@ -238,6 +242,110 @@ class AdminOrderServiceTest {
         assertThat(cancelledPaid.paymentStatus()).isEqualTo(PaymentStatus.PAID);
         assertThat(cancelledPaid.paidAt()).isEqualTo(paidTimestamp);
         assertThat(rzpProduct.getStockQuantity()).isEqualTo(6);
+    }
+
+    @Test
+    void adminCanManageIndividualSellerShipmentsAndFlagsPaidPartialCancellationForRefundReview() {
+        Seller directSeller = new Seller();
+        directSeller.setId(1L);
+        directSeller.setShopName(Seller.HOUSE_SELLER_NAME);
+        directSeller.setSlug(Seller.HOUSE_SELLER_SLUG);
+        directSeller.setHouseSeller(true);
+
+        Seller vendor = new Seller();
+        vendor.setId(2L);
+        vendor.setShopName("Kovai Naturals");
+        vendor.setSlug("kovai-naturals");
+        vendor.setHouseSeller(false);
+
+        Product pDirect = product(10L, 10);
+        pDirect.setSeller(directSeller);
+        Product pVendor = product(11L, 10);
+        pVendor.setSeller(vendor);
+
+        SellerOrder s1 = new SellerOrder();
+        s1.setId(1L);
+        s1.setSubOrderNumber("SHOP-2026-000800-S1");
+        s1.setSeller(directSeller);
+        s1.setSellerNameSnapshot("ShopSphere Direct");
+        s1.setSellerSlugSnapshot("shopsphere-direct");
+        s1.setStatus(OrderStatus.CONFIRMED);
+        s1.setTotalUnits(1);
+        s1.setSubtotalAmount(new BigDecimal("14999.00"));
+        s1.setNetSellerAmount(new BigDecimal("14999.00"));
+        OrderItem item1 = new OrderItem();
+        item1.setProduct(pDirect);
+        item1.setSeller(directSeller);
+        item1.setSellerName("ShopSphere Direct");
+        item1.setProductName("Direct Item");
+        item1.setProductSku("DIR-10");
+        item1.setProductBrand("ShopSphere");
+        item1.setUnitPrice(new BigDecimal("14999.00"));
+        item1.setQuantity(1);
+        item1.setLineSubtotal(new BigDecimal("14999.00"));
+        s1.addItem(item1);
+
+        SellerOrder s2 = new SellerOrder();
+        s2.setId(2L);
+        s2.setSubOrderNumber("SHOP-2026-000800-S2");
+        s2.setSeller(vendor);
+        s2.setSellerNameSnapshot("Kovai Naturals");
+        s2.setSellerSlugSnapshot("kovai-naturals");
+        s2.setStatus(OrderStatus.CONFIRMED);
+        s2.setTotalUnits(2);
+        s2.setSubtotalAmount(new BigDecimal("29998.00"));
+        s2.setNetSellerAmount(new BigDecimal("29998.00"));
+        OrderItem item2 = new OrderItem();
+        item2.setProduct(pVendor);
+        item2.setSeller(vendor);
+        item2.setSellerName("Kovai Naturals");
+        item2.setProductName("Vendor Item");
+        item2.setProductSku("VND-11");
+        item2.setProductBrand("Kovai");
+        item2.setUnitPrice(new BigDecimal("14999.00"));
+        item2.setQuantity(2);
+        item2.setLineSubtotal(new BigDecimal("29998.00"));
+        s2.addItem(item2);
+
+        Order splitPaidOrder = sampleOrderWithProduct("SHOP-2026-000800", OrderStatus.CONFIRMED, PaymentMethod.RAZORPAY, PaymentStatus.PAID, 1, pDirect);
+        splitPaidOrder.getItems().clear();
+        splitPaidOrder.addSellerOrder(s1);
+        splitPaidOrder.addSellerOrder(s2);
+        splitPaidOrder.addItem(item1);
+        splitPaidOrder.addItem(item2);
+
+        Payment paidPayment = new Payment();
+        paidPayment.setId(91L);
+        paidPayment.setOrder(splitPaidOrder);
+        paidPayment.setStatus(PaymentStatus.PAID);
+
+        when(orderRepository.findByOrderNumberForUpdate("SHOP-2026-000800")).thenReturn(Optional.of(splitPaidOrder));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRepository.findByOrderIdOrderByCreatedAtDesc(1L)).thenReturn(List.of(paidPayment));
+        when(productRepository.findAllByIdInForUpdate(List.of(11L))).thenReturn(List.of(pVendor));
+
+        // Admin ships ShopSphere Direct shipment; parent status remains CONFIRMED while s2 is CONFIRMED
+        AdminOrderDetailResponse afterShip = adminOrderService.updateSellerOrderStatus(
+                "SHOP-2026-000800",
+                "SHOP-2026-000800-S1",
+                new UpdateOrderStatusRequest(OrderStatus.SHIPPED, "BLUEDART-1", "BlueDart", null)
+        );
+        assertThat(afterShip.status()).isEqualTo(OrderStatus.CONFIRMED);
+        assertThat(afterShip.sellerOrders().get(0).status()).isEqualTo(OrderStatus.SHIPPED);
+
+        // Admin cancels paid vendor shipment s2 -> restores only pVendor stock & flags manualReviewRequired (does NOT settle refund)
+        AdminOrderDetailResponse afterCancelS2 = adminOrderService.updateSellerOrderStatus(
+                "SHOP-2026-000800",
+                "SHOP-2026-000800-S2",
+                new UpdateOrderStatusRequest(OrderStatus.CANCELLED, null, null, "Vendor requested cancel")
+        );
+        assertThat(afterCancelS2.status()).isEqualTo(OrderStatus.SHIPPED);
+        assertThat(afterCancelS2.paymentStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(afterCancelS2.manualReviewRequired()).isTrue();
+        assertThat(pVendor.getStockQuantity()).isEqualTo(12);
+        assertThat(pDirect.getStockQuantity()).isEqualTo(10);
+        assertThat(paidPayment.getStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(paidPayment.getManualReviewRequired()).isTrue();
     }
 
     private static Product product(Long id, int stock) {

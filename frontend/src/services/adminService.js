@@ -18,6 +18,7 @@ export const PAYMENT_METHOD_OPTIONS = ['COD', 'RAZORPAY'];
 export const PAYMENT_STATUS_OPTIONS = [
   'PENDING',
   'UNPAID',
+  'PARTIALLY_PAID',
   'PAID',
   'FAILED',
   'CANCELLED',
@@ -45,10 +46,20 @@ const ORDER_STATUS_BADGE_CLASSES = {
 
 const PAYMENT_STATUS_BADGE_CLASSES = {
   PAID: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
+  PARTIALLY_PAID: 'bg-violet-50 text-violet-700 ring-violet-600/20',
   UNPAID: 'bg-amber-50 text-amber-800 ring-amber-600/20',
   PENDING: 'bg-slate-100 text-slate-700 ring-slate-500/20',
   FAILED: 'bg-rose-50 text-rose-700 ring-rose-600/20',
   CANCELLED: 'bg-slate-100 text-slate-600 ring-slate-400/20',
+};
+
+const PAYMENT_STATUS_LABELS = {
+  PENDING: 'Pending',
+  UNPAID: 'Unpaid',
+  PARTIALLY_PAID: 'Partially Paid',
+  PAID: 'Paid',
+  FAILED: 'Failed',
+  CANCELLED: 'Cancelled',
 };
 
 const STATUS_ACTION_META = {
@@ -110,6 +121,10 @@ export function getPaymentStatusBadgeClass(paymentStatus) {
   return PAYMENT_STATUS_BADGE_CLASSES[paymentStatus] || 'bg-slate-100 text-slate-700 ring-slate-500/20';
 }
 
+export function formatPaymentStatusLabel(paymentStatus) {
+  return PAYMENT_STATUS_LABELS[paymentStatus] || paymentStatus || 'Unknown';
+}
+
 export function formatAdminDate(isoString) {
   if (!isoString) {
     return '—';
@@ -147,6 +162,7 @@ export async function fetchAdminOrders({
   status = 'ALL',
   paymentMethod = 'ALL',
   paymentStatus = 'ALL',
+  sellerId = null,
   sortDir = 'desc',
   page = 0,
   size = 10,
@@ -170,6 +186,9 @@ export async function fetchAdminOrders({
   if (paymentStatus && paymentStatus !== 'ALL') {
     params.paymentStatus = paymentStatus;
   }
+  if (sellerId != null && sellerId !== '') {
+    params.sellerId = sellerId;
+  }
 
   const response = await api.get('/admin/orders', { params });
   return response.data;
@@ -192,6 +211,40 @@ export async function updateAdminOrderStatus(orderNumber, status) {
   const response = await api.patch(`/admin/orders/${encodeURIComponent(normalized)}/status`, {
     status,
   });
+  return response.data;
+}
+
+/**
+ * Updates a specific seller shipment inside a parent order via
+ * PATCH /api/admin/orders/{orderNumber}/seller-orders/{subOrderNumber}/status.
+ */
+export async function updateAdminSellerOrderStatus(
+  orderNumber,
+  subOrderNumber,
+  { status, trackingNumber = null, carrierName = null, cancellationReason = null }
+) {
+  const normalizedOrder = (orderNumber || '').trim();
+  const normalizedSub = (subOrderNumber || '').trim();
+  const response = await api.patch(
+    `/admin/orders/${encodeURIComponent(normalizedOrder)}/seller-orders/${encodeURIComponent(normalizedSub)}/status`,
+    {
+      status,
+      trackingNumber: trackingNumber ? trackingNumber.trim() : null,
+      carrierName: carrierName ? carrierName.trim() : null,
+      cancellationReason: cancellationReason ? cancellationReason.trim() : null,
+    }
+  );
+  return response.data;
+}
+
+/** Records an admin-authenticated COD cash collection for one seller shipment. */
+export async function recordAdminCodCollection(orderNumber, subOrderNumber, amount) {
+  const normalizedOrder = (orderNumber || '').trim();
+  const normalizedSub = (subOrderNumber || '').trim();
+  const response = await api.post(
+    `/admin/orders/${encodeURIComponent(normalizedOrder)}/seller-orders/${encodeURIComponent(normalizedSub)}/cod-collection`,
+    { amount }
+  );
   return response.data;
 }
 
