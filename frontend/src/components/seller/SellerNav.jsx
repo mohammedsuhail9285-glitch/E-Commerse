@@ -1,11 +1,14 @@
 import { createElement } from 'react';
 import { NavLink } from 'react-router-dom';
-import { ClipboardList, FileCheck2, LayoutDashboard, Package, Store } from 'lucide-react';
+import { Banknote, ClipboardList, FileCheck2, LayoutDashboard, MessageSquare, Package, RotateCcw, Store } from 'lucide-react';
 
 const SELLER_LINKS = [
   { to: '/seller/dashboard', label: 'Overview', icon: LayoutDashboard },
   { to: '/seller/products', label: 'Products', icon: Package },
   { to: '/seller/orders', label: 'Orders', icon: ClipboardList },
+  { to: '/seller/earnings', label: 'Earnings', icon: Banknote },
+  { to: '/seller/returns', label: 'Returns', icon: RotateCcw },
+  { to: '/seller/reviews', label: 'Reviews', icon: MessageSquare },
   { to: '/seller/profile', label: 'Shop Profile', icon: Store },
   { to: '/seller/kyc', label: 'KYC Documents', icon: FileCheck2 },
 ];

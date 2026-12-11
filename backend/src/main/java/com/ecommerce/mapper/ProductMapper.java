@@ -7,6 +7,7 @@ import com.ecommerce.dto.SellerProductResponse;
 import com.ecommerce.entity.Product;
 import com.ecommerce.entity.ProductImage;
 import com.ecommerce.entity.Seller;
+import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -20,6 +21,10 @@ public final class ProductMapper {
     }
 
     public static ProductResponse toResponse(Product product) {
+        return toResponse(product, BigDecimal.ZERO, 0);
+    }
+
+    public static ProductResponse toResponse(Product product, BigDecimal averageRating, long reviewCount) {
         ResolvedGallery gallery = resolveGallery(product);
         Seller seller = product.getSeller();
         return new ProductResponse(
@@ -38,7 +43,9 @@ public final class ProductMapper {
                 gallery.images(),
                 seller != null ? seller.getId() : null,
                 seller != null ? seller.getShopName() : null,
-                seller != null ? seller.getSlug() : null
+                seller != null ? seller.getSlug() : null,
+                averageRating,
+                reviewCount
         );
     }
 

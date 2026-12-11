@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { LogOut, Menu, Search, Shield, ShoppingBag, ShoppingCart, Store, User, X } from 'lucide-react';
 import { useCart } from '../../hooks/useCart';
 import { useAuth } from '../../hooks/useAuth';
+import NotificationBell from './NotificationBell';
 
 export function Navbar() {
   const [searchTerm, setSearchTerm] = useState('');
@@ -67,6 +68,11 @@ export function Navbar() {
             <NavLink to="/orders/lookup" className={navLinkClasses}>
               Find Order
             </NavLink>
+            {isAuthenticated && (
+              <NavLink to="/notifications" onClick={() => setMobileMenuOpen(false)} className={navLinkClasses}>
+                Notifications
+              </NavLink>
+            )}
             {isAdmin && (
               <>
                 <NavLink to="/admin/dashboard" className={navLinkClasses}>
@@ -88,6 +94,7 @@ export function Navbar() {
                 Seller Portal
               </NavLink>
             )}
+            {isAuthenticated && !isAdmin && !isSeller && <NavLink to="/returns" className={navLinkClasses}>Returns</NavLink>}
             {!isAdmin && !isSeller && (
               <NavLink to="/sell/register" className={navLinkClasses}>
                 Sell
@@ -118,6 +125,7 @@ export function Navbar() {
           {!authLoading &&
             (isAuthenticated ? (
               <div className="hidden items-center gap-2 md:flex">
+                <NotificationBell />
                 <NavLink
                   to="/account"
                   className={({ isActive }) =>
@@ -265,17 +273,23 @@ export function Navbar() {
                 >
                   Manage Sellers
                 </NavLink>
+                <NavLink to="/admin/reviews" onClick={() => setMobileMenuOpen(false)} className={navLinkClasses}>Review Moderation</NavLink>
               </>
             )}
             {isSeller && (
-              <NavLink
-                to="/seller/dashboard"
-                onClick={() => setMobileMenuOpen(false)}
-                className={navLinkClasses}
-              >
-                Seller Portal
-              </NavLink>
+              <>
+                <NavLink
+                  to="/seller/dashboard"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={navLinkClasses}
+                >
+                  Seller Portal
+                </NavLink>
+                <NavLink to="/seller/reviews" onClick={() => setMobileMenuOpen(false)} className={navLinkClasses}>Product Reviews</NavLink>
+              </>
             )}
+            {isAuthenticated && !isAdmin && !isSeller && <NavLink to="/returns" onClick={() => setMobileMenuOpen(false)} className="block rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100">Returns</NavLink>}
+            {isAuthenticated && !isAdmin && !isSeller && <NavLink to="/reviews" onClick={() => setMobileMenuOpen(false)} className={navLinkClasses}>My Reviews</NavLink>}
             {!isAdmin && !isSeller && (
               <NavLink
                 to="/sell/register"

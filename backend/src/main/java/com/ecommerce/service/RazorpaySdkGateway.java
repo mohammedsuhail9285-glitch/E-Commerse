@@ -5,6 +5,7 @@ import com.ecommerce.exception.PaymentGatewayException;
 import com.razorpay.Order;
 import com.razorpay.RazorpayClient;
 import com.razorpay.RazorpayException;
+import com.razorpay.Refund;
 import com.razorpay.Utils;
 import org.json.JSONObject;
 import org.slf4j.Logger;
@@ -115,6 +116,36 @@ public class RazorpaySdkGateway implements RazorpayGateway {
         } catch (RazorpayException ex) {
             log.warn("Razorpay webhook signature verification error: {}", ex.getMessage());
             return false;
+        }
+    }
+
+    @Override
+    public RefundResult createRefund(String paymentId, long amountPaise, String idempotencyKey) {
+        if(!isCheckoutConfigured()) throw new PaymentGatewayException("Razorpay refund credentials are not configured.");
+        try {
+            RazorpayClient client=new RazorpayClient(keyId,keySecret);
+            JSONObject body=new JSONObject(); body.put("amount",amountPaise);
+            body.put("notes",new JSONObject().put("shopsphere_refund_key",idempotencyKey));
+            Refund result=client.payments.refund(paymentId,body);
+            return new RefundResult(result.get("id"),result.get("status"));
+        } catch(RazorpayException ex) {
+            throw new PaymentGatewayException("Razorpay refund outcome is uncertain; reconcile before retrying.",ex);
+        }
+    }
+
+    @Override
+    public RefundResult findRefundByIdempotencyKey(String paymentId,String idempotencyKey) {
+        if(!isCheckoutConfigured()) throw new PaymentGatewayException("Razorpay refund credentials are not configured.");
+        try {
+            RazorpayClient client=new RazorpayClient(keyId,keySecret);
+            for(Refund refund:client.payments.fetchAllRefunds(paymentId)) {
+                Object notes=refund.get("notes");
+                if(notes instanceof JSONObject json && idempotencyKey.equals(json.optString("shopsphere_refund_key")))
+                    return new RefundResult(refund.get("id"),refund.get("status"));
+            }
+            return null;
+        } catch(RazorpayException ex) {
+            throw new PaymentGatewayException("Unable to reconcile refund with Razorpay.",ex);
         }
     }
 }

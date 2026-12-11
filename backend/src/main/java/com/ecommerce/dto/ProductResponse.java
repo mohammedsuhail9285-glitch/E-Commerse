@@ -23,7 +23,9 @@ public record ProductResponse(
         List<ProductImageResponse> images,
         Long sellerId,
         String sellerName,
-        String sellerSlug
+        String sellerSlug,
+        BigDecimal averageRating,
+        long reviewCount
 ) {
     public ProductResponse(
             Long id,
@@ -57,7 +59,9 @@ public record ProductResponse(
                         : List.of(),
                 null,
                 null,
-                null
+                null,
+                BigDecimal.ZERO,
+                0
         );
     }
 
@@ -92,11 +96,36 @@ public record ProductResponse(
                 images,
                 null,
                 null,
-                null
+                null,
+                BigDecimal.ZERO,
+                0
         );
+    }
+
+    public ProductResponse(
+            Long id,
+            String name,
+            String description,
+            BigDecimal price,
+            String category,
+            String brand,
+            String sku,
+            String imageUrl,
+            Integer stockQuantity,
+            Boolean active,
+            Instant createdAt,
+            Instant updatedAt,
+            List<ProductImageResponse> images,
+            Long sellerId,
+            String sellerName,
+            String sellerSlug
+    ) {
+        this(id, name, description, price, category, brand, sku, imageUrl, stockQuantity, active,
+                createdAt, updatedAt, images, sellerId, sellerName, sellerSlug, BigDecimal.ZERO, 0);
     }
 
     public ProductResponse {
         images = images == null ? List.of() : List.copyOf(images);
+        averageRating = averageRating == null ? BigDecimal.ZERO : averageRating;
     }
 }

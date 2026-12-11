@@ -20,7 +20,7 @@ spring:
   jpa:
     database: POSTGRESQL
     hibernate:
-      ddl-auto: ${JPA_DDL_AUTO:update}
+      ddl-auto: ${JPA_DDL_AUTO:validate}
     open-in-view: false
     show-sql: ${JPA_SHOW_SQL:false}
     properties:
@@ -77,6 +77,8 @@ app:
       key-id: ${RAZORPAY_KEY_ID:}
       key-secret: ${RAZORPAY_KEY_SECRET:}
       webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+  returns:
+    window-days: ${RETURN_WINDOW_DAYS:7}
   storage:
     cloudinary:
       cloud-name: ${CLOUDINARY_CLOUD_NAME:}

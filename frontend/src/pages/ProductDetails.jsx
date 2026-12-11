@@ -15,6 +15,7 @@ import { useCart } from '../hooks/useCart';
 import ProductGallery from '../components/product/ProductGallery';
 import Loading from '../components/common/Loading';
 import AlertBanner from '../components/common/AlertBanner';
+import ProductReviews from '../components/product/ProductReviews';
 
 export function ProductDetails() {
   const { id } = useParams();
@@ -245,6 +246,12 @@ export function ProductDetails() {
                 Continue Browsing
               </Link>
             </div>
+            <ProductReviews
+              productId={product.id}
+              productName={product.name}
+              averageRating={product.averageRating || 0}
+              reviewCount={product.reviewCount || 0}
+            />
           </div>
         </div>
       </div>

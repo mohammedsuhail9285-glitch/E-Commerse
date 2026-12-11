@@ -6,9 +6,11 @@ import com.ecommerce.entity.SellerOrder;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -16,6 +18,15 @@ import org.springframework.data.repository.query.Param;
  * Spring Data JPA repository for seller-owned {@link SellerOrder} shipments.
  */
 public interface SellerOrderRepository extends JpaRepository<SellerOrder, Long>, JpaSpecificationExecutor<SellerOrder> {
+
+    List<SellerOrder> findBySellerIdOrderByIdAsc(Long sellerId);
+
+    @EntityGraph(attributePaths = {"parentOrder", "items", "items.product", "seller"})
+    List<SellerOrder> findByParentOrderUserIdAndStatus(Long userId, OrderStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select so from SellerOrder so where so.id = :id")
+    Optional<SellerOrder> findByIdForReturnUpdate(@Param("id") Long id);
 
     interface SellerOrderStatusCountProjection {
         OrderStatus getStatus();

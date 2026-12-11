@@ -57,6 +57,7 @@ public class SellerOrderService {
     private final SellerAccountService sellerAccountService;
     private final PaymentAuditService paymentAuditService;
     private final CodCollectionService codCollectionService;
+    private final NotificationService notifications;
 
     public SellerOrderService(
             SellerOrderRepository sellerOrderRepository,
@@ -64,7 +65,18 @@ public class SellerOrderService {
             SellerAccountService sellerAccountService,
             PaymentAuditService paymentAuditService
     ) {
-        this(sellerOrderRepository, orderRepository, sellerAccountService, paymentAuditService, null);
+        this(sellerOrderRepository, orderRepository, sellerAccountService, paymentAuditService, null, null);
+    }
+
+    public SellerOrderService(
+            SellerOrderRepository sellerOrderRepository,
+            OrderRepository orderRepository,
+            SellerAccountService sellerAccountService,
+            PaymentAuditService paymentAuditService,
+            CodCollectionService codCollectionService
+    ) {
+        this(sellerOrderRepository, orderRepository, sellerAccountService,
+                paymentAuditService, codCollectionService, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -73,13 +85,15 @@ public class SellerOrderService {
             OrderRepository orderRepository,
             SellerAccountService sellerAccountService,
             PaymentAuditService paymentAuditService,
-            CodCollectionService codCollectionService
+            CodCollectionService codCollectionService,
+            NotificationService notifications
     ) {
         this.sellerOrderRepository = sellerOrderRepository;
         this.orderRepository = orderRepository;
         this.sellerAccountService = sellerAccountService;
         this.paymentAuditService = paymentAuditService;
         this.codCollectionService = codCollectionService;
+        this.notifications = notifications;
     }
 
     public SellerOrderDashboardStatsResponse getSellerOrderDashboardStats(Long userId) {
@@ -281,6 +295,9 @@ public class SellerOrderService {
             codCollectionService.recalculateParentPaymentStatus(lockedParent);
         }
         orderRepository.save(lockedParent);
+        if (notifications != null) {
+            notifications.shipmentChanged(lockedSubOrder, currentStatus, targetStatus);
+        }
 
         log.info("Seller id={} transitioned subOrder={} from {} to {} (parent {} now {}).",
                 seller.getId(), lockedSubOrder.getSubOrderNumber(), currentStatus, targetStatus,

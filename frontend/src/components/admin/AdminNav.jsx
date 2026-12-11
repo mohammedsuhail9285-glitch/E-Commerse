@@ -1,10 +1,13 @@
 import { createElement } from 'react';
 import { NavLink } from 'react-router-dom';
-import { ClipboardList, LayoutDashboard, Package, Store } from 'lucide-react';
+import { Banknote, ClipboardList, LayoutDashboard, MessageSquare, Package, RotateCcw, Store } from 'lucide-react';
 
 const ADMIN_LINKS = [
   { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/admin/orders', label: 'Orders', icon: ClipboardList },
+  { to: '/admin/payouts', label: 'Payouts', icon: Banknote },
+  { to: '/admin/returns', label: 'Returns', icon: RotateCcw },
+  { to: '/admin/reviews', label: 'Reviews', icon: MessageSquare },
   { to: '/admin/products', label: 'Products', icon: Package },
   { to: '/admin/sellers', label: 'Sellers', icon: Store },
 ];

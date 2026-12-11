@@ -34,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
         RestAuthenticationEntryPoint.class,
         RestAccessDeniedHandler.class
 })
+@org.springframework.test.context.ContextConfiguration(classes = com.ecommerce.EcommerceApplication.class)
 class GlobalExceptionHandlerTest {
 
     @Autowired

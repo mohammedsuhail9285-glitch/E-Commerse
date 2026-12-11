@@ -247,7 +247,7 @@ test('SellerProductsView locks mutations when seller is pending approval and Sel
   assert.match(dashHtml, /Total Listed/);
   assert.match(dashHtml, /Live on Store/);
   assert.match(dashHtml, /Collected Sales After Commission/);
-  assert.match(dashHtml, /seller payouts are not tracked here/i);
+  assert.match(dashHtml, /view earnings and payout status separately/i);
   assert.doesNotMatch(dashHtml, /Paid Net Earnings/);
 });
 

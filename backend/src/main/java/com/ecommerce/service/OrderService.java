@@ -55,6 +55,7 @@ public class OrderService {
     private final PaymentRepository paymentRepository;
     private final ProductRepository productRepository;
     private final OrderNumberGenerator orderNumberGenerator;
+    private final NotificationService notifications;
 
     public OrderService(
             OrderRepository orderRepository,
@@ -62,10 +63,22 @@ public class OrderService {
             ProductRepository productRepository,
             OrderNumberGenerator orderNumberGenerator
     ) {
+        this(orderRepository, paymentRepository, productRepository, orderNumberGenerator, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public OrderService(
+            OrderRepository orderRepository,
+            PaymentRepository paymentRepository,
+            ProductRepository productRepository,
+            OrderNumberGenerator orderNumberGenerator,
+            NotificationService notifications
+    ) {
         this.orderRepository = orderRepository;
         this.paymentRepository = paymentRepository;
         this.productRepository = productRepository;
         this.orderNumberGenerator = orderNumberGenerator;
+        this.notifications = notifications;
     }
 
     /**
@@ -126,6 +139,9 @@ public class OrderService {
         codPayment.setCurrency("INR");
         codPayment.setStatus(PaymentStatus.UNPAID);
         paymentRepository.save(codPayment);
+        if (notifications != null) {
+            notifications.orderPlaced(savedOrder);
+        }
 
         return new OrderPlacementResult(OrderMapper.toResponse(savedOrder), true);
     }

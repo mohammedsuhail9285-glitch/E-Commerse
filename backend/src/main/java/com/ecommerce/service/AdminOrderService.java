@@ -47,9 +47,10 @@ public class AdminOrderService {
     private final PaymentAuditService paymentAuditService;
     private final PaymentRepository paymentRepository;
     private final CodCollectionService codCollectionService;
+    private final NotificationService notifications;
 
     public AdminOrderService(OrderRepository orderRepository, PaymentAuditService paymentAuditService) {
-        this(orderRepository, paymentAuditService, null, null);
+        this(orderRepository, paymentAuditService, null, null, null);
     }
 
     public AdminOrderService(
@@ -57,7 +58,16 @@ public class AdminOrderService {
             PaymentAuditService paymentAuditService,
             PaymentRepository paymentRepository
     ) {
-        this(orderRepository, paymentAuditService, paymentRepository, null);
+        this(orderRepository, paymentAuditService, paymentRepository, null, null);
+    }
+
+    public AdminOrderService(
+            OrderRepository orderRepository,
+            PaymentAuditService paymentAuditService,
+            PaymentRepository paymentRepository,
+            CodCollectionService codCollectionService
+    ) {
+        this(orderRepository, paymentAuditService, paymentRepository, codCollectionService, null);
     }
 
     @Autowired
@@ -65,12 +75,14 @@ public class AdminOrderService {
             OrderRepository orderRepository,
             PaymentAuditService paymentAuditService,
             PaymentRepository paymentRepository,
-            CodCollectionService codCollectionService
+            CodCollectionService codCollectionService,
+            NotificationService notifications
     ) {
         this.orderRepository = orderRepository;
         this.paymentAuditService = paymentAuditService;
         this.paymentRepository = paymentRepository;
         this.codCollectionService = codCollectionService;
+        this.notifications = notifications;
     }
 
     public PagedResponse<AdminOrderSummaryResponse> getOrders(
@@ -180,6 +192,7 @@ public class AdminOrderService {
                 }
             }
             for (SellerOrder subOrder : activeSubOrders) {
+                OrderStatus previous = subOrder.getStatus();
                 paymentAuditService.restoreInventoryForSellerOrder(subOrder);
                 OrderFulfillmentSupport.applySubOrderTransition(
                         subOrder,
@@ -189,6 +202,7 @@ public class AdminOrderService {
                         "Cancelled by administrator",
                         now
                 );
+                notifyShipmentChanged(subOrder, previous, OrderStatus.CANCELLED);
             }
             OrderFulfillmentSupport.recalculateParentStatus(lockedOrder);
             recalculateCodPaymentStatus(lockedOrder);
@@ -218,6 +232,7 @@ public class AdminOrderService {
         }
 
         for (SellerOrder subOrder : activeSubOrders) {
+            OrderStatus previous = subOrder.getStatus();
             OrderFulfillmentSupport.applySubOrderTransition(
                     subOrder,
                     targetStatus,
@@ -226,6 +241,7 @@ public class AdminOrderService {
                     null,
                     now
             );
+            notifyShipmentChanged(subOrder, previous, targetStatus);
         }
         OrderFulfillmentSupport.recalculateParentStatus(lockedOrder);
         Order savedOrder = orderRepository.save(lockedOrder);
@@ -299,6 +315,7 @@ public class AdminOrderService {
                     reason != null ? reason : "Cancelled by administrator",
                     now
             );
+            notifyShipmentChanged(targetSubOrder, currentSubStatus, OrderStatus.CANCELLED);
             OrderFulfillmentSupport.recalculateParentStatus(lockedOrder);
             recalculateCodPaymentStatus(lockedOrder);
             Order savedOrder = orderRepository.save(lockedOrder);
@@ -318,6 +335,7 @@ public class AdminOrderService {
                 null,
                 now
         );
+        notifyShipmentChanged(targetSubOrder, currentSubStatus, targetStatus);
         OrderFulfillmentSupport.recalculateParentStatus(lockedOrder);
         Order savedOrder = orderRepository.save(lockedOrder);
         return buildAdminDetailResponse(savedOrder);
@@ -325,6 +343,12 @@ public class AdminOrderService {
 
     public List<OrderStatus> getAllowedNextStatuses(OrderStatus currentStatus) {
         return OrderFulfillmentSupport.getAllowedNextStatusesForAdmin(currentStatus);
+    }
+
+    private void notifyShipmentChanged(SellerOrder shipment, OrderStatus previous, OrderStatus current) {
+        if (notifications != null) {
+            notifications.shipmentChanged(shipment, previous, current);
+        }
     }
 
     private AdminOrderDetailResponse applyLegacyFlatOrderTransition(

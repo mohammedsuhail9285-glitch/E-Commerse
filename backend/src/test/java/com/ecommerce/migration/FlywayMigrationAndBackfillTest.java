@@ -99,10 +99,10 @@ class FlywayMigrationAndBackfillTest {
                     .load();
 
             var firstRun = flyway.migrate();
-            assertThat(firstRun.migrationsExecuted).isEqualTo(5);
+            assertThat(firstRun.migrationsExecuted).isEqualTo(9);
 
             MigrationInfo[] applied = flyway.info().applied();
-            assertThat(applied).hasSize(6);
+            assertThat(applied).hasSize(10);
             assertThat(applied[0].getVersion().getVersion()).isEqualTo("1");
             assertThat(applied[0].getType()).isEqualTo(CoreMigrationType.BASELINE);
             assertThat(applied[1].getVersion().getVersion()).isEqualTo("2");
@@ -115,6 +115,20 @@ class FlywayMigrationAndBackfillTest {
             assertThat(applied[4].getType()).isEqualTo(CoreMigrationType.SQL);
             assertThat(applied[5].getVersion().getVersion()).isEqualTo("6");
             assertThat(applied[5].getType()).isEqualTo(CoreMigrationType.SQL);
+            assertThat(applied[6].getVersion().getVersion()).isEqualTo("7");
+            assertThat(applied[6].getType()).isEqualTo(CoreMigrationType.SQL);
+            assertThat(applied[7].getVersion().getVersion()).isEqualTo("8");
+            assertThat(applied[7].getType()).isEqualTo(CoreMigrationType.SQL);
+            assertThat(applied[8].getVersion().getVersion()).isEqualTo("9");
+            assertThat(applied[8].getType()).isEqualTo(CoreMigrationType.SQL);
+            assertThat(applied[9].getVersion().getVersion()).isEqualTo("10");
+            assertThat(applied[9].getType()).isEqualTo(CoreMigrationType.SQL);
+            try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM information_schema.tables "
+                    + "WHERE table_name IN ('product_reviews', 'notifications')");
+                 ResultSet rs = ps.executeQuery()) {
+                assertThat(rs.next()).isTrue();
+                assertThat(rs.getInt(1)).isEqualTo(2);
+            }
 
             Long defaultSellerId;
             try (PreparedStatement ps = conn.prepareStatement(

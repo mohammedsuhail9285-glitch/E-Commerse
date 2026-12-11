@@ -19,7 +19,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
 /**
- * Verifies that after Flyway executes V1 through V6, starting Hibernate with {@code ddl-auto=update}
+ * Verifies that after Flyway executes V1 through V10, starting Hibernate with {@code ddl-auto=update}
  * creates zero redundant unique constraints or duplicate indexes on {@code sellers}, {@code seller_kyc_documents},
  * and {@code products}.
  */
@@ -38,6 +38,7 @@ import org.springframework.context.annotation.Import;
         "app.payments.expiration-job-enabled=false"
 })
 @Import(FlywayHibernateSchemaSyncTest.SnapshotFlywayConfig.class)
+@org.springframework.test.context.ContextConfiguration(classes = com.ecommerce.EcommerceApplication.class)
 class FlywayHibernateSchemaSyncTest {
 
     @Autowired

@@ -6,6 +6,8 @@ package com.ecommerce.service;
  */
 public interface RazorpayGateway {
 
+    record RefundResult(String refundId, String status) {}
+
     boolean isCheckoutConfigured();
 
     boolean isWebhookConfigured();
@@ -17,4 +19,8 @@ public interface RazorpayGateway {
     boolean verifyPaymentSignature(String razorpayOrderId, String razorpayPaymentId, String razorpaySignature);
 
     boolean verifyWebhookSignature(String rawPayload, String signatureHeader);
+
+    RefundResult createRefund(String paymentId, long amountPaise, String idempotencyKey);
+
+    RefundResult findRefundByIdempotencyKey(String paymentId, String idempotencyKey);
 }

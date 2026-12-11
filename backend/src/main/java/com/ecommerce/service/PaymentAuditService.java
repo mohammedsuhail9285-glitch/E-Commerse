@@ -31,15 +31,27 @@ public class PaymentAuditService {
     private final OrderRepository orderRepository;
     private final PaymentRepository paymentRepository;
     private final ProductRepository productRepository;
+    private final NotificationService notifications;
 
     public PaymentAuditService(
             OrderRepository orderRepository,
             PaymentRepository paymentRepository,
             ProductRepository productRepository
     ) {
+        this(orderRepository, paymentRepository, productRepository, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PaymentAuditService(
+            OrderRepository orderRepository,
+            PaymentRepository paymentRepository,
+            ProductRepository productRepository,
+            NotificationService notifications
+    ) {
         this.orderRepository = orderRepository;
         this.paymentRepository = paymentRepository;
         this.productRepository = productRepository;
+        this.notifications = notifications;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -55,7 +67,10 @@ public class PaymentAuditService {
             return;
         }
         lockedOrder.setPaymentStatus(PaymentStatus.FAILED);
-        orderRepository.save(lockedOrder);
+        Order failedOrder = orderRepository.save(lockedOrder);
+        if (notifications != null) {
+            notifications.paymentChanged(failedOrder, PaymentStatus.FAILED);
+        }
 
         Payment payment = paymentRepository.findByRazorpayOrderId(razorpayOrderId).orElse(null);
         if (payment != null && payment.getOrder().getId().equals(lockedOrder.getId())) {
@@ -100,6 +115,7 @@ public class PaymentAuditService {
         Hibernate.initialize(lockedOrder.getSellerOrders());
         for (SellerOrder subOrder : lockedOrder.getSellerOrders()) {
             if (subOrder.getStatus() != OrderStatus.CANCELLED) {
+                OrderStatus previousStatus = subOrder.getStatus();
                 OrderFulfillmentSupport.applySubOrderTransition(
                         subOrder,
                         OrderStatus.CANCELLED,
@@ -108,13 +124,19 @@ public class PaymentAuditService {
                         reason,
                         now
                 );
+                if (notifications != null) {
+                    notifications.shipmentChanged(subOrder, previousStatus, OrderStatus.CANCELLED);
+                }
             }
         }
 
         lockedOrder.setStatus(OrderStatus.CANCELLED);
         lockedOrder.setPaymentStatus(PaymentStatus.CANCELLED);
         lockedOrder.setPaymentExpiresAt(null);
-        orderRepository.save(lockedOrder);
+        Order cancelledOrder = orderRepository.save(lockedOrder);
+        if (notifications != null) {
+            notifications.paymentChanged(cancelledOrder, PaymentStatus.CANCELLED);
+        }
 
         List<Payment> payments = paymentRepository.findByOrderIdOrderByCreatedAtDesc(lockedOrder.getId());
         for (Payment payment : payments) {

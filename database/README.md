@@ -17,4 +17,22 @@ The backend uses **Spring Data JPA / Hibernate** with the **PostgreSQL JDBC Driv
    DB_PASSWORD=YOUR_LOCAL_POSTGRES_PASSWORD
    ```
 
-Schema tables and entity mappings will be added in Phase 3 & Phase 4.
+Flyway manages the schema. Keep Hibernate on `ddl-auto=validate`; do not use schema
+generation to make local schema changes. The Phase 4 financial schema is versioned
+through V7 (ledger and payouts) and V8 (payment review resolution cycles and unique
+bank transfer references). Apply migrations only to the local `ecommerce_db` target.
+
+V9 introduces the returns/refunds domain and configurable global, category, and product
+return-policy scopes. ShopSphere's initial return window is seven calendar days from
+delivery (configurable through `RETURN_WINDOW_DAYS`). Return requests should be accepted
+only after product/category policy is configured; refund execution follows administrator
+inspection and approval. Refund provider outcomes must be confirmed before recording
+seller ledger adjustments.
+
+### PostgreSQL 19 / Flyway compatibility
+
+The local database was verified as PostgreSQL 19.0 and the V1–V8 migrations and JPA
+schema validation succeeded against it. Flyway logs a compatibility warning because
+PostgreSQL 19 is newer than the PostgreSQL versions it has verified. Treat that as a
+tooling compatibility warning, not as proof of a migration failure; recheck Flyway
+support before upgrading or relying on PostgreSQL 19-specific features.

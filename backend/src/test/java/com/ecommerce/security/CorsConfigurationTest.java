@@ -55,6 +55,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
         "app.cors.allowed-origins=https://shopsphere.pages.dev,http://localhost:5173,http://localhost:5174",
         "app.security.jwt.secret=0123456789abcdef0123456789abcdef0123456789abcdef"
 })
+@org.springframework.test.context.ContextConfiguration(classes = com.ecommerce.EcommerceApplication.class)
 class CorsConfigurationTest {
 
     @Autowired

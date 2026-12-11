@@ -28,6 +28,9 @@ class DotenvEnvironmentPostProcessorTest {
                 """);
 
         StandardEnvironment environment = new StandardEnvironment();
+        environment.getPropertySources().remove(
+                StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME
+        );
         DotenvEnvironmentPostProcessor.loadFromCandidates(environment, List.of(envFile));
 
         assertThat(environment.getProperty("SERVER_PORT")).isEqualTo("8080");
@@ -42,6 +45,9 @@ class DotenvEnvironmentPostProcessorTest {
         Files.writeString(envFile, "DB_USERNAME=dotenv_user\n");
 
         StandardEnvironment environment = new StandardEnvironment();
+        environment.getPropertySources().remove(
+                StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME
+        );
         environment.getPropertySources().addFirst(
                 new MapPropertySource(
                         StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,

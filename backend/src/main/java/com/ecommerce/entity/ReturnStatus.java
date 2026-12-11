@@ -1,0 +1,2 @@
+package com.ecommerce.entity;
+public enum ReturnStatus { REQUESTED, APPROVED, REJECTED, RECEIVED, INSPECTED, REFUND_PENDING, REFUNDED, CLOSED, CANCELLED }

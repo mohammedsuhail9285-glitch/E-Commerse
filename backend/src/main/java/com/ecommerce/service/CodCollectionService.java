@@ -36,15 +36,27 @@ public class CodCollectionService {
     private final OrderRepository orderRepository;
     private final CodCollectionRepository codCollectionRepository;
     private final PaymentRepository paymentRepository;
+    private final NotificationService notifications;
 
     public CodCollectionService(
             OrderRepository orderRepository,
             CodCollectionRepository codCollectionRepository,
             PaymentRepository paymentRepository
     ) {
+        this(orderRepository, codCollectionRepository, paymentRepository, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public CodCollectionService(
+            OrderRepository orderRepository,
+            CodCollectionRepository codCollectionRepository,
+            PaymentRepository paymentRepository,
+            NotificationService notifications
+    ) {
         this.orderRepository = orderRepository;
         this.codCollectionRepository = codCollectionRepository;
         this.paymentRepository = paymentRepository;
+        this.notifications = notifications;
     }
 
     @Transactional
@@ -140,6 +152,7 @@ public class CodCollectionService {
             targetStatus = PaymentStatus.PARTIALLY_PAID;
         }
 
+        PaymentStatus previousStatus = parent.getPaymentStatus();
         parent.setPaymentStatus(targetStatus);
         if (targetStatus == PaymentStatus.PAID && parent.getPaidAt() == null) {
             parent.setPaidAt(Instant.now());
@@ -151,6 +164,9 @@ public class CodCollectionService {
                 .orElseGet(() -> createLegacyCodPayment(parent));
         codPayment.setStatus(targetStatus);
         paymentRepository.save(codPayment);
+        if (notifications != null && previousStatus != targetStatus) {
+            notifications.paymentChanged(parent, targetStatus);
+        }
     }
 
     private boolean hasCollection(SellerOrder shipment) {

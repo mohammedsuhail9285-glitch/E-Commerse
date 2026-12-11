@@ -24,6 +24,7 @@ import com.ecommerce.exception.ResourceInUseException;
 import com.ecommerce.exception.ResourceNotFoundException;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.repository.ProductReviewRepository;
 import com.ecommerce.repository.SellerRepository;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
@@ -92,6 +93,35 @@ class ProductServiceTest {
         assertThat(response.sku()).isEqualTo("ELC-LOG-01");
         assertThat(response.active()).isTrue();
         assertThat(response.price()).isEqualByComparingTo("1999.00");
+    }
+
+    @Test
+    void productResponseIncludesApprovedReviewRatingAggregate() {
+        Product product = new Product();
+        product.setId(42L);
+        product.setName("Rated Product");
+        product.setPrice(new BigDecimal("10.00"));
+        product.setCategory("Test");
+        product.setBrand("Brand");
+        product.setSku("RATE-42");
+        product.setStockQuantity(3);
+        product.setActive(true);
+        when(productRepository.findById(42L)).thenReturn(Optional.of(product));
+
+        ProductReviewRepository reviews = mock(ProductReviewRepository.class);
+        ProductReviewRepository.RatingSummaryProjection summary =
+                mock(ProductReviewRepository.RatingSummaryProjection.class);
+        when(summary.getProductId()).thenReturn(42L);
+        when(summary.getAverageRating()).thenReturn(4.3333);
+        when(summary.getReviewCount()).thenReturn(3L);
+        when(reviews.findRatingSummariesByProductIds(List.of(42L))).thenReturn(List.of(summary));
+
+        ProductService ratedService = new ProductService(
+                productRepository, orderRepository, imageStorageGateway, null, reviews);
+        ProductResponse response = ratedService.getProductById(42L, true);
+
+        assertThat(response.averageRating()).isEqualByComparingTo("4.33");
+        assertThat(response.reviewCount()).isEqualTo(3);
     }
 
     @Test

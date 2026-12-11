@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ShoppingCart } from 'lucide-react';
+import { Star } from 'lucide-react';
 import { formatINR } from '../../utils/formatCurrency';
 import { optimizeCloudinaryUrl, resolvePrimaryImageUrl } from '../../utils/productImages';
 import { useCart } from '../../hooks/useCart';
@@ -81,6 +82,13 @@ export function ProductCard({ product }) {
             </span>
           )}
         </div>
+        {Number(product.reviewCount) > 0 && (
+          <div className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-amber-600">
+            <Star className="h-3.5 w-3.5 fill-current" />
+            <span>{Number(product.averageRating).toFixed(1)}</span>
+            <span className="text-slate-500">({product.reviewCount})</span>
+          </div>
+        )}
 
         <div className="mt-auto space-y-3 border-t border-slate-100 pt-4">
           <div className="flex items-baseline justify-between">

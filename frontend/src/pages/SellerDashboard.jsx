@@ -287,7 +287,7 @@ export function SellerDashboardView({
                 <div>
                   <h2 className="text-base font-bold text-slate-900">Order Fulfilment Overview</h2>
                   <p className="text-xs text-slate-500">
-                    Seller-specific shipments and collected sales after commission; seller payouts are not tracked here.
+                    Seller-specific shipments and collected sales after commission. View earnings and payout status separately.
                   </p>
                 </div>
               </div>

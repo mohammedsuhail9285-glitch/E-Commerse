@@ -94,6 +94,7 @@ import tools.jackson.databind.json.JsonMapper;
         "app.security.rate-limit.password-change-max-requests=2",
         "app.security.rate-limit.kyc-upload-max-requests=2"
 })
+@org.springframework.test.context.ContextConfiguration(classes = com.ecommerce.EcommerceApplication.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class RateLimitingFilterTest {
 

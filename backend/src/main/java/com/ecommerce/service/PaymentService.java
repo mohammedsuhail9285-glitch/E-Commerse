@@ -59,6 +59,7 @@ public class PaymentService {
     private final PaymentWebhookEventRepository webhookEventRepository;
     private final RazorpayGateway razorpayGateway;
     private final long reservationMinutes;
+    private final NotificationService notifications;
 
     public PaymentService(
             OrderService orderService,
@@ -75,8 +76,22 @@ public class PaymentService {
                 paymentAuditService,
                 null,
                 razorpayGateway,
-                reservationMinutes
+                reservationMinutes,
+                null
         );
+    }
+
+    public PaymentService(
+            OrderService orderService,
+            OrderRepository orderRepository,
+            PaymentRepository paymentRepository,
+            PaymentAuditService paymentAuditService,
+            PaymentWebhookEventRepository webhookEventRepository,
+            RazorpayGateway razorpayGateway,
+            @Value("${app.payments.expiration-minutes:15}") long reservationMinutes
+    ) {
+        this(orderService, orderRepository, paymentRepository, paymentAuditService,
+                webhookEventRepository, razorpayGateway, reservationMinutes, null);
     }
 
     @Autowired
@@ -87,7 +102,8 @@ public class PaymentService {
             PaymentAuditService paymentAuditService,
             PaymentWebhookEventRepository webhookEventRepository,
             RazorpayGateway razorpayGateway,
-            @Value("${app.payments.expiration-minutes:15}") long reservationMinutes
+            @Value("${app.payments.expiration-minutes:15}") long reservationMinutes,
+            NotificationService notifications
     ) {
         this.orderService = orderService;
         this.orderRepository = orderRepository;
@@ -96,6 +112,7 @@ public class PaymentService {
         this.webhookEventRepository = webhookEventRepository;
         this.razorpayGateway = razorpayGateway;
         this.reservationMinutes = Math.max(1L, reservationMinutes);
+        this.notifications = notifications;
     }
 
     /**
@@ -277,6 +294,9 @@ public class PaymentService {
 
         lockedOrder.setPaymentStatus(outcome);
         Order updatedOrder = orderRepository.save(lockedOrder);
+        if (notifications != null) {
+            notifications.paymentChanged(updatedOrder, outcome);
+        }
 
         String message = request.cancelled()
                 ? "Payment was cancelled. You can retry payment before your reservation expires."
@@ -421,7 +441,10 @@ public class PaymentService {
             paymentRepository.save(payment);
 
             lockedOrder.setPaymentStatus(PaymentStatus.FAILED);
-            orderRepository.save(lockedOrder);
+            Order failedOrder = orderRepository.save(lockedOrder);
+            if (notifications != null) {
+                notifications.paymentChanged(failedOrder, PaymentStatus.FAILED);
+            }
             String outcome = "Webhook processed (payment.failed)";
             recordWebhookEvent(normalizedEventId, event, razorpayOrderId, razorpayPaymentId, outcome);
             return outcome;
@@ -567,7 +590,11 @@ public class PaymentService {
         }
 
         paymentRepository.save(payment);
-        return orderRepository.save(lockedOrder);
+        Order savedOrder = orderRepository.save(lockedOrder);
+        if (notifications != null) {
+            notifications.paymentChanged(savedOrder, PaymentStatus.PAID);
+        }
+        return savedOrder;
     }
 
     private void reconcileSplitAmounts(Order order) {

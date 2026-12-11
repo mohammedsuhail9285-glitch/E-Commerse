@@ -85,6 +85,7 @@ import tools.jackson.databind.json.JsonMapper;
         "app.security.jwt.cookie-same-site=None",
         "app.security.jwt.require-persistent-secret=true"
 })
+@org.springframework.test.context.ContextConfiguration(classes = com.ecommerce.EcommerceApplication.class)
 class CsrfProtectionTest {
 
     @Autowired

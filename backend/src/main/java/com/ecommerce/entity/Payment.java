@@ -86,6 +86,9 @@ public class Payment {
     @Column(name = "manual_review_reason", length = 500)
     private String manualReviewReason;
 
+    @Column(name = "manual_review_cycle", nullable = false)
+    private Integer manualReviewCycle = 0;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -226,8 +229,18 @@ public class Payment {
     }
 
     public void flagManualReview(String reason) {
+        if (!Boolean.TRUE.equals(this.manualReviewRequired)) {
+            this.manualReviewCycle = getManualReviewCycle() + 1;
+        }
         this.manualReviewRequired = Boolean.TRUE;
         this.manualReviewReason = reason;
+    }
+
+    public Integer getManualReviewCycle() { return manualReviewCycle == null || manualReviewCycle < 0 ? 0 : manualReviewCycle; }
+
+    public void resolveManualReview() {
+        this.manualReviewRequired = Boolean.FALSE;
+        this.manualReviewReason = null;
     }
 
     public Instant getCreatedAt() {

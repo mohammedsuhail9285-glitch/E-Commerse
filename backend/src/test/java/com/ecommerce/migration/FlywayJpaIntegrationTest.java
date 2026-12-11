@@ -26,6 +26,9 @@ import com.ecommerce.entity.User;
 import com.ecommerce.exception.BadRequestException;
 import com.ecommerce.exception.ResourceNotFoundException;
 import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.repository.ProductReviewRepository;
+import com.ecommerce.repository.OrderItemRepository;
+import com.ecommerce.repository.NotificationRepository;
 import com.ecommerce.repository.CodCollectionRepository;
 import com.ecommerce.repository.SellerKycDocumentRepository;
 import com.ecommerce.repository.SellerRepository;
@@ -39,13 +42,16 @@ import com.ecommerce.service.SellerOrderService;
 import com.ecommerce.service.SellerProductService;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Verifies full Spring Boot startup with Flyway V1 through V6 execution, Hibernate schema validation
+ * Verifies full Spring Boot startup with Flyway V1 through V8 execution, Hibernate schema validation
  * ({@code ddl-auto=validate}), {@code ProductSeeder}, and {@code ProductService} on an isolated
  * in-memory database.
  */
@@ -63,10 +69,14 @@ import org.springframework.boot.test.context.SpringBootTest;
         "app.security.admin-init=false",
         "app.payments.expiration-job-enabled=false"
 })
+@org.springframework.test.context.ContextConfiguration(classes = com.ecommerce.EcommerceApplication.class)
 class FlywayJpaIntegrationTest {
 
     @Autowired
     private Flyway flyway;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private SellerRepository sellerRepository;
@@ -104,9 +114,55 @@ class FlywayJpaIntegrationTest {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private ProductReviewRepository productReviewRepository;
+
+    @Autowired
+    private OrderItemRepository orderItemRepository;
+
+    @Autowired
+    private NotificationRepository notificationRepository;
+
     @Test
-    void freshDatabaseRunsV1ToV6ValidatesJpaSchemaAndEnforcesMultiSellerModerationAndSplittingEndToEnd() {
-        assertThat(flyway.info().applied()).hasSize(6);
+    @Transactional
+    void phaseSixQueriesValidateAndNotificationInsertionIsIdempotent() {
+        User customer = new User();
+        customer.setFullName("Phase Six Test Customer");
+        customer.setEmail("phase6-" + UUID.randomUUID() + "@shopsphere.test");
+        customer.setPasswordHash("test-password-hash");
+        customer.setRole(Role.CUSTOMER);
+        customer.setActive(true);
+        customer = userRepository.saveAndFlush(customer);
+
+        assertThat(orderItemRepository.findReviewEligiblePurchases(customer.getId(), OrderStatus.DELIVERED))
+                .isEmpty();
+        assertThat(productReviewRepository.findRatingSummariesByProductIds(
+                productRepository.findByActiveTrue().stream().map(Product::getId).toList()))
+                .isEmpty();
+
+        String eventKey = "phase6-test:" + UUID.randomUUID();
+        assertThat(notificationRepository.insertIfAbsent(
+                customer.getId(), eventKey, "ORDER", "Test", "Test notification", "/notifications"))
+                .isEqualTo(1);
+        assertThat(notificationRepository.insertIfAbsent(
+                customer.getId(), eventKey, "ORDER", "Test", "Test notification", "/notifications"))
+                .isZero();
+        assertThat(notificationRepository.countByRecipientIdAndReadAtIsNull(customer.getId())).isEqualTo(1);
+    }
+
+    @Test
+    void freshDatabaseRunsV1ToV10ValidatesJpaSchemaAndEnforcesMultiSellerModerationAndSplittingEndToEnd() {
+        assertThat(flyway.info().applied()).hasSize(10);
+        assertThat(jdbcTemplate.queryForObject("select numeric_precision from information_schema.columns "
+                + "where table_name = 'seller_earnings_ledger' and column_name = 'amount'", Integer.class)).isEqualTo(12);
+        assertThat(jdbcTemplate.queryForObject("select numeric_scale from information_schema.columns "
+                + "where table_name = 'seller_payouts' and column_name = 'requested_amount'", Integer.class)).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject("select count(*) from information_schema.table_constraints "
+                + "where lower(table_name) = 'seller_earnings_ledger' and lower(constraint_name) = 'uk_seller_earnings_ledger_idempotency'",
+                Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("select count(*) from information_schema.table_constraints "
+                + "where lower(table_name) = 'seller_payouts' and lower(constraint_name) = 'seller_payouts_lifecycle_check'",
+                Integer.class)).isEqualTo(1);
 
         Seller defaultSeller = sellerRepository.resolveDefaultHouseSeller();
         assertThat(defaultSeller.getShopName()).isEqualTo("ShopSphere Direct");

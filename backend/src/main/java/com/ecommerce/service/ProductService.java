@@ -15,6 +15,7 @@ import com.ecommerce.exception.ResourceNotFoundException;
 import com.ecommerce.mapper.ProductMapper;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.repository.ProductReviewRepository;
 import com.ecommerce.repository.SellerRepository;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Join;
@@ -22,6 +23,7 @@ import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -62,9 +64,10 @@ public class ProductService {
     private final OrderRepository orderRepository;
     private final ImageStorageGateway imageStorageGateway;
     private final SellerRepository sellerRepository;
+    private final ProductReviewRepository reviewRepository;
 
     public ProductService(ProductRepository productRepository, OrderRepository orderRepository) {
-        this(productRepository, orderRepository, null, null);
+        this(productRepository, orderRepository, null, null, null);
     }
 
     public ProductService(
@@ -72,7 +75,16 @@ public class ProductService {
             OrderRepository orderRepository,
             ImageStorageGateway imageStorageGateway
     ) {
-        this(productRepository, orderRepository, imageStorageGateway, null);
+        this(productRepository, orderRepository, imageStorageGateway, null, null);
+    }
+
+    public ProductService(
+            ProductRepository productRepository,
+            OrderRepository orderRepository,
+            ImageStorageGateway imageStorageGateway,
+            SellerRepository sellerRepository
+    ) {
+        this(productRepository, orderRepository, imageStorageGateway, sellerRepository, null);
     }
 
     @Autowired
@@ -80,12 +92,14 @@ public class ProductService {
             ProductRepository productRepository,
             OrderRepository orderRepository,
             ImageStorageGateway imageStorageGateway,
-            SellerRepository sellerRepository
+            SellerRepository sellerRepository,
+            ProductReviewRepository reviewRepository
     ) {
         this.productRepository = productRepository;
         this.orderRepository = orderRepository;
         this.imageStorageGateway = imageStorageGateway;
         this.sellerRepository = sellerRepository;
+        this.reviewRepository = reviewRepository;
     }
 
     /**
@@ -128,8 +142,9 @@ public class ProductService {
                 search, category, minPrice, maxPrice, activeFilter, includeInactive
         );
 
-        Page<ProductResponse> mappedPage = productRepository.findAll(spec, pageable)
-                .map(ProductMapper::toResponse);
+        Page<Product> productPage = productRepository.findAll(spec, pageable);
+        Map<Long, RatingSummary> summaries = ratingSummaries(productPage.getContent());
+        Page<ProductResponse> mappedPage = productPage.map(product -> toResponse(product, summaries));
 
         return PagedResponse.from(mappedPage);
     }
@@ -143,7 +158,7 @@ public class ProductService {
         if (!includeInactive && !product.isStorefrontVisible()) {
             throw new ResourceNotFoundException("Product not found with id: " + id);
         }
-        return ProductMapper.toResponse(product);
+        return toResponse(product, ratingSummaries(List.of(product)));
     }
 
     /**
@@ -166,9 +181,16 @@ public class ProductService {
             throw new BadRequestException("Cannot fetch more than " + MAX_PAGE_SIZE + " products in one batch.");
         }
 
-        Map<Long, ProductResponse> byId = productRepository.findStorefrontVisibleByIdIn(uniqueIds).stream()
+        List<Product> visibleProducts = productRepository.findStorefrontVisibleByIdIn(uniqueIds).stream()
                 .filter(Product::isStorefrontVisible)
-                .collect(Collectors.toMap(Product::getId, ProductMapper::toResponse, (first, second) -> first));
+                .toList();
+        Map<Long, RatingSummary> summaries = ratingSummaries(visibleProducts);
+        Map<Long, ProductResponse> byId = visibleProducts.stream()
+                .collect(Collectors.toMap(
+                        Product::getId,
+                        product -> toResponse(product, summaries),
+                        (first, second) -> first
+                ));
 
         List<ProductResponse> ordered = new ArrayList<>(byId.size());
         for (Long id : uniqueIds) {
@@ -204,7 +226,7 @@ public class ProductService {
         } catch (DataIntegrityViolationException ex) {
             throw duplicateSkuException(normalizedSku, ex);
         }
-        return ProductMapper.toResponse(saved);
+        return toResponse(saved, ratingSummaries(List.of(saved)));
     }
 
     /**
@@ -225,7 +247,7 @@ public class ProductService {
         } catch (DataIntegrityViolationException ex) {
             throw duplicateSkuException(normalizedSku, ex);
         }
-        return ProductMapper.toResponse(updated);
+        return toResponse(updated, ratingSummaries(List.of(updated)));
     }
 
     /**
@@ -236,7 +258,7 @@ public class ProductService {
         Product existing = findProductOrThrow(id);
         existing.setActive(Boolean.FALSE);
         Product saved = productRepository.save(existing);
-        return ProductMapper.toResponse(saved);
+        return toResponse(saved, ratingSummaries(List.of(saved)));
     }
 
     /**
@@ -407,6 +429,36 @@ public class ProductService {
     private Product findProductOrThrow(Long id) {
         return productRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id));
+    }
+
+    private Map<Long, RatingSummary> ratingSummaries(Collection<Product> products) {
+        if (reviewRepository == null || products.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> productIds = products.stream().map(Product::getId).filter(id -> id != null).toList();
+        if (productIds.isEmpty()) {
+            return Map.of();
+        }
+        return reviewRepository.findRatingSummariesByProductIds(productIds).stream()
+                .collect(Collectors.toMap(
+                        ProductReviewRepository.RatingSummaryProjection::getProductId,
+                        summary -> new RatingSummary(
+                                summary.getAverageRating() == null
+                                        ? BigDecimal.ZERO
+                                        : BigDecimal.valueOf(summary.getAverageRating())
+                                                .setScale(2, RoundingMode.HALF_UP),
+                                summary.getReviewCount() == null ? 0L : summary.getReviewCount()
+                        )
+                ));
+    }
+
+    private static ProductResponse toResponse(Product product, Map<Long, RatingSummary> summaries) {
+        RatingSummary summary = summaries.getOrDefault(product.getId(), RatingSummary.EMPTY);
+        return ProductMapper.toResponse(product, summary.averageRating(), summary.reviewCount());
+    }
+
+    private record RatingSummary(BigDecimal averageRating, long reviewCount) {
+        private static final RatingSummary EMPTY = new RatingSummary(BigDecimal.ZERO, 0L);
     }
 
     Specification<Product> buildFilterSpecification(

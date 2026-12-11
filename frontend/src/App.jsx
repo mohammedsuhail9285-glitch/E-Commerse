@@ -17,6 +17,7 @@ const AdminOrderDetails = lazy(() => import('./pages/AdminOrderDetails'));
 const AdminProducts = lazy(() => import('./pages/AdminProducts'));
 const AdminSellers = lazy(() => import('./pages/AdminSellers'));
 const AdminSellerDetails = lazy(() => import('./pages/AdminSellerDetails'));
+const AdminPayouts = lazy(() => import('./pages/AdminPayouts'));
 const SellerRegister = lazy(() => import('./pages/SellerRegister'));
 const SellerDashboard = lazy(() => import('./pages/SellerDashboard'));
 const SellerProducts = lazy(() => import('./pages/SellerProducts'));
@@ -24,6 +25,14 @@ const SellerOrders = lazy(() => import('./pages/SellerOrders'));
 const SellerOrderDetails = lazy(() => import('./pages/SellerOrderDetails'));
 const SellerProfile = lazy(() => import('./pages/SellerProfile'));
 const SellerKyc = lazy(() => import('./pages/SellerKyc'));
+const SellerEarnings = lazy(() => import('./pages/SellerEarnings'));
+const CustomerReturns = lazy(() => import('./pages/CustomerReturns'));
+const MyReviews = lazy(() => import('./pages/MyReviews'));
+const SellerReviews = lazy(() => import('./pages/SellerReviews'));
+const AdminReviews = lazy(() => import('./pages/AdminReviews'));
+const Notifications = lazy(() => import('./pages/Notifications'));
+const SellerReturns = lazy(() => import('./pages/SellerReturns'));
+const AdminReturns = lazy(() => import('./pages/AdminReturns'));
 const SystemStatus = lazy(() => import('./pages/SystemStatus'));
 const Login = lazy(() => import('./pages/Login'));
 const Register = lazy(() => import('./pages/Register'));
@@ -45,6 +54,9 @@ function App() {
                 <Route path="/checkout" element={<Checkout />} />
                 <Route path="/order-confirmation/:orderNumber" element={<OrderConfirmation />} />
                 <Route path="/orders/lookup" element={<OrderConfirmation />} />
+                <Route path="/returns" element={<ProtectedRoute allowedRoles={['CUSTOMER']}><CustomerReturns /></ProtectedRoute>} />
+                <Route path="/reviews" element={<ProtectedRoute allowedRoles={['CUSTOMER']}><MyReviews /></ProtectedRoute>} />
+                <Route path="/notifications" element={<ProtectedRoute allowedRoles={['CUSTOMER', 'SELLER', 'ADMIN']}><Notifications /></ProtectedRoute>} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/register" element={<Register />} />
                 <Route
@@ -111,6 +123,12 @@ function App() {
                     </ProtectedRoute>
                   }
                 />
+                <Route
+                  path="/admin/payouts"
+                  element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminPayouts /></ProtectedRoute>}
+                />
+                <Route path="/admin/returns" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminReturns /></ProtectedRoute>} />
+                <Route path="/admin/reviews" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminReviews /></ProtectedRoute>} />
                 <Route path="/sell/register" element={<SellerRegister />} />
                 <Route
                   path="/seller"
@@ -144,6 +162,8 @@ function App() {
                     </ProtectedRoute>
                   }
                 />
+                <Route path="/seller/returns" element={<ProtectedRoute allowedRoles={['SELLER']}><SellerReturns /></ProtectedRoute>} />
+                <Route path="/seller/reviews" element={<ProtectedRoute allowedRoles={['SELLER']}><SellerReviews /></ProtectedRoute>} />
                 <Route
                   path="/seller/orders/:subOrderNumber"
                   element={
@@ -167,6 +187,10 @@ function App() {
                       <SellerKyc />
                     </ProtectedRoute>
                   }
+                />
+                <Route
+                  path="/seller/earnings"
+                  element={<ProtectedRoute allowedRoles={['SELLER']}><SellerEarnings /></ProtectedRoute>}
                 />
                 <Route path="/system-status" element={<SystemStatus />} />
                 <Route path="*" element={<NotFound />} />

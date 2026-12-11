@@ -43,7 +43,7 @@ class HealthServiceTest {
 
         when(dataSource.getConnection()).thenThrow(
                 new SQLException(
-                        "FATAL: password authentication failed for user neondb_owner at ep-hidden.ap-southeast-1.aws.neon.tech; password=mySecret123"
+                        "FATAL: password authentication failed for user local_user at 127.0.0.1:5432; password=mySecret123"
                 )
         );
 
@@ -56,8 +56,8 @@ class HealthServiceTest {
         assertThat(response.database().status()).isEqualTo("DOWN");
         assertThat(response.message()).doesNotContain(
                 "mySecret123",
-                "neondb_owner",
-                "neon.tech",
+                "local_user",
+                "127.0.0.1",
                 "FATAL",
                 "password",
                 "jdbc:"
@@ -67,10 +67,10 @@ class HealthServiceTest {
     @Test
     void maskSensitiveDataRedactsUriCredentialsAndPasswordKeyValues() {
         String masked = HealthService.maskSensitiveData(
-                "Connection failed to jdbc:postgresql://neondb_owner:SuperSecret@ep-1.neon.tech/neondb?password=AnotherSecret"
+                "Connection failed to jdbc:postgresql://local_user:SuperSecret@127.0.0.1:5432/ecommerce_db?password=AnotherSecret"
         );
 
-        assertThat(masked).doesNotContain("SuperSecret", "AnotherSecret", "neondb_owner");
-        assertThat(masked).contains("jdbc:postgresql://***@ep-1.neon.tech/neondb?password=***");
+        assertThat(masked).doesNotContain("SuperSecret", "AnotherSecret", "local_user");
+        assertThat(masked).contains("jdbc:postgresql://***@127.0.0.1:5432/ecommerce_db?password=***");
     }
 }

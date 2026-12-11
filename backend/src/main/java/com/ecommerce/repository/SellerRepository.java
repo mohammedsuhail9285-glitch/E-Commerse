@@ -6,6 +6,8 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 
 /**
  * Spring Data JPA repository for {@link Seller} storefront records.
@@ -25,6 +27,10 @@ public interface SellerRepository extends JpaRepository<Seller, Long>, JpaSpecif
 
     @EntityGraph(attributePaths = {"user"})
     Optional<Seller> findWithUserById(Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select s from Seller s where s.id = :id")
+    Optional<Seller> findByIdForFinancialUpdate(@org.springframework.data.repository.query.Param("id") Long id);
 
     long countByApprovalStatus(SellerApprovalStatus approvalStatus);
 
