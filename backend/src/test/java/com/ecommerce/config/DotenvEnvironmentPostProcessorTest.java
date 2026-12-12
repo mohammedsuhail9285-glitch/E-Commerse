@@ -59,4 +59,20 @@ class DotenvEnvironmentPostProcessorTest {
 
         assertThat(environment.getProperty("DB_USERNAME")).isEqualTo("postgres");
     }
+
+    @Test
+    void productionProfilesNeverLoadDotenvValues() throws Exception {
+        Path envFile = tempDir.resolve(".env");
+        Files.writeString(envFile, "DB_URL=jdbc:postgresql://localhost:5432/ecommerce_db\n");
+
+        StandardEnvironment environment = new StandardEnvironment();
+        environment.getPropertySources().remove(
+                StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME
+        );
+        environment.setActiveProfiles("prod");
+
+        DotenvEnvironmentPostProcessor.loadFromCandidates(environment, List.of(envFile));
+
+        assertThat(environment.getProperty("DB_URL")).isNull();
+    }
 }

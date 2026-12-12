@@ -1,13 +1,29 @@
 package com.ecommerce.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.Test;
+import com.ecommerce.exception.BadRequestException;
 
 class RazorpaySdkGatewayTest {
+
+    @Test
+    void missingSandboxCredentialsDoNotCreateOrdersOrEnableGatewayOperations() {
+        RazorpaySdkGateway gateway = new RazorpaySdkGateway("", "", "");
+
+        assertThat(gateway.isCheckoutConfigured()).isFalse();
+        assertThat(gateway.isWebhookConfigured()).isFalse();
+        assertThat(gateway.getPublicKeyId()).isEmpty();
+        assertThat(gateway.verifyPaymentSignature("order_dummy", "pay_dummy", "sig_dummy")).isFalse();
+        assertThat(gateway.verifyWebhookSignature("{\"event\":\"payment.captured\"}", "sig_dummy")).isFalse();
+        assertThatThrownBy(() -> gateway.createOrder(10000L, "INR", "SHOP-DUMMY"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("Test Mode credentials");
+    }
 
     @Test
     void verifyPaymentAndWebhookSignaturesUseHmacSha256WithSdk() throws Exception {

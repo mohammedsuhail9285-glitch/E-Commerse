@@ -15,6 +15,18 @@ import org.junit.jupiter.api.Test;
 class HealthServiceTest {
 
     @Test
+    void checkLivenessReturnsProcessOnlyWithoutDatabaseDetails() {
+        HealthService service = new HealthService(mock(DataSource.class));
+
+        HealthResponse response = service.checkLiveness();
+
+        assertThat(response.status()).isEqualTo("UP");
+        assertThat(response.service()).isEqualTo("ecommerce-backend");
+        assertThat(response.message()).isEqualTo("Backend process is alive.");
+        assertThat(response.database()).isNull();
+    }
+
+    @Test
     void checkHealthReturnsUpWithOnlySafeStatusWhenConnected() throws Exception {
         DataSource dataSource = mock(DataSource.class);
         Connection connection = mock(Connection.class);

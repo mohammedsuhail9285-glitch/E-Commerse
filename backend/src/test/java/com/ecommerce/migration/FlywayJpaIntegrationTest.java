@@ -48,10 +48,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Verifies full Spring Boot startup with Flyway V1 through V8 execution, Hibernate schema validation
+ * Verifies full Spring Boot startup with Flyway V1 through V10 execution, Hibernate schema validation
  * ({@code ddl-auto=validate}), {@code ProductSeeder}, and {@code ProductService} on an isolated
  * in-memory database.
  */
@@ -70,6 +71,7 @@ import org.springframework.transaction.annotation.Transactional;
         "app.payments.expiration-job-enabled=false"
 })
 @org.springframework.test.context.ContextConfiguration(classes = com.ecommerce.EcommerceApplication.class)
+@ActiveProfiles("dev")
 class FlywayJpaIntegrationTest {
 
     @Autowired
@@ -190,7 +192,7 @@ class FlywayJpaIntegrationTest {
                 "Home & Kitchen",
                 "ShopSphere",
                 "HMK-CBE-CF01",
-                "https://example.com/coffee.jpg",
+                null,
                 15,
                 true
         ));

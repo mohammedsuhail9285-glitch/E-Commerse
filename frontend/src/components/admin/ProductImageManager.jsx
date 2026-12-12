@@ -66,7 +66,7 @@ export function ProductImageManager({
 
       {items.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-300 bg-white px-4 py-6 text-center text-xs text-slate-500">
-          No gallery images selected yet. Add product photos above or specify a fallback Image URL below.
+          No gallery images selected yet. Add product photos above or import an HTTPS Image URL below.
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

@@ -115,7 +115,7 @@ test('ProductCard and ProductGallery render primary images, multi-image thumbnai
   assert.match(missingHtml, /No Image/);
 });
 
-test('ProductImageManager and ProductFormModal render gallery controls, badges, and fallback URL input', () => {
+test('ProductImageManager and ProductFormModal render gallery controls, badges, and HTTPS URL import', () => {
   const managerHtml = renderToStaticMarkup(
     React.createElement(ProductImageManager, {
       items: [
@@ -179,7 +179,7 @@ test('ProductImageManager and ProductFormModal render gallery controls, badges, 
 
   assert.match(modalHtml, /Edit Product/);
   assert.match(modalHtml, /Cloud Product Gallery/);
-  assert.match(modalHtml, /External \/ Fallback Image URL/);
+  assert.match(modalHtml, /Import External Image URL/);
   assert.match(modalHtml, /Product is active \(eligible for storefront listing\)/);
   assert.match(
     modalHtml,

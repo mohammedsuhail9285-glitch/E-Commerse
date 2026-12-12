@@ -26,6 +26,7 @@ import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
 import com.ecommerce.repository.ProductReviewRepository;
 import com.ecommerce.repository.SellerRepository;
+import com.ecommerce.service.ImageStorageGateway.StoredImageResult;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
@@ -93,6 +94,88 @@ class ProductServiceTest {
         assertThat(response.sku()).isEqualTo("ELC-LOG-01");
         assertThat(response.active()).isTrue();
         assertThat(response.price()).isEqualByComparingTo("1999.00");
+    }
+
+    @Test
+    void createProductStoresImportedCloudinaryUrlInsteadOfExternalUrl() {
+        ExternalImageUrlImporter importer = mock(ExternalImageUrlImporter.class);
+        ProductService importingService = new ProductService(
+                productRepository,
+                orderRepository,
+                imageStorageGateway,
+                null,
+                null,
+                importer
+        );
+        ProductRequest request = new ProductRequest(
+                "Imported Mouse",
+                "Mouse imported by server",
+                new BigDecimal("1999.00"),
+                "Electronics",
+                "Logitech",
+                "elc-import-01",
+                "https://images.example.com/mouse.jpg",
+                15,
+                null
+        );
+        StoredImageResult imported = new StoredImageResult(
+                "https://res.cloudinary.com/demo/image/upload/imported-mouse.jpg",
+                "shopsphere/products/product-1/imported-mouse",
+                "jpg",
+                800,
+                600,
+                12000L
+        );
+        when(importer.importUrl("https://images.example.com/mouse.jpg", null))
+                .thenReturn(imported);
+        when(productRepository.existsBySkuIgnoreCase("ELC-IMPORT-01")).thenReturn(false);
+        when(productRepository.save(any(Product.class))).thenAnswer(invocation -> {
+            Product saved = invocation.getArgument(0);
+            saved.setId(1L);
+            saved.setCreatedAt(Instant.now());
+            saved.setUpdatedAt(Instant.now());
+            return saved;
+        });
+
+        ProductResponse response = importingService.createProduct(request);
+
+        ArgumentCaptor<Product> captor = ArgumentCaptor.forClass(Product.class);
+        verify(productRepository).save(captor.capture());
+        assertThat(captor.getValue().getImageUrl()).isEqualTo(imported.url());
+        assertThat(response.imageUrl()).isEqualTo(imported.url());
+    }
+
+    @Test
+    void createProductRejectsImporterFailureWithoutSavingDatabase() {
+        ExternalImageUrlImporter importer = mock(ExternalImageUrlImporter.class);
+        ProductService importingService = new ProductService(
+                productRepository,
+                orderRepository,
+                imageStorageGateway,
+                null,
+                null,
+                importer
+        );
+        ProductRequest request = new ProductRequest(
+                "Rejected Mouse",
+                "Mouse with unsafe URL",
+                new BigDecimal("1999.00"),
+                "Electronics",
+                "Logitech",
+                "elc-rejected-01",
+                "http://127.0.0.1/mouse.jpg",
+                15,
+                null
+        );
+        when(productRepository.existsBySkuIgnoreCase("ELC-REJECTED-01")).thenReturn(false);
+        when(importer.importUrl("http://127.0.0.1/mouse.jpg", null))
+                .thenThrow(new BadRequestException("Image URL must use HTTPS."));
+
+        assertThatThrownBy(() -> importingService.createProduct(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("HTTPS");
+
+        verify(productRepository, org.mockito.Mockito.never()).save(any());
     }
 
     @Test

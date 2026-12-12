@@ -40,8 +40,8 @@ public record ProductRequest(
 
         @Size(max = 1000, message = "Image URL must not exceed 1000 characters")
         @Pattern(
-                regexp = "^$|^(https?://).+$",
-                message = "Image URL must start with http:// or https://"
+                regexp = "^$|^https://.+$",
+                message = "Image URL must use HTTPS"
         )
         String imageUrl,
 

@@ -62,8 +62,8 @@ function validateForm(values) {
   }
 
   const url = values.imageUrl.trim();
-  if (url && !/^https?:\/\/.+$/i.test(url)) {
-    errors.imageUrl = 'Image URL must start with http:// or https://';
+  if (url && !/^https:\/\/.+$/i.test(url)) {
+    errors.imageUrl = 'Image URL must use HTTPS';
   }
 
   return errors;
@@ -531,10 +531,10 @@ export function ProductFormModal({
 
             <div className="sm:col-span-2">
               <label htmlFor="prod-image" className="block text-sm font-medium text-slate-700">
-                External / Fallback Image URL
+                Import External Image URL
               </label>
               <p className="text-xs text-slate-500">
-                Optional external image URL for legacy records when no gallery files are uploaded.
+                Optional HTTPS image URL. The server securely downloads and stores the image in Cloudinary.
               </p>
               <div className="mt-1.5 flex items-start gap-3">
                 <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">

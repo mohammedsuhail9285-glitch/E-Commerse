@@ -20,9 +20,9 @@ E-Commerse/
 
 ## Prerequisites (Verified Local Environment)
 
-- **Java JDK 21 LTS** (`C:\Program Files\Java\jdk-21.0.10`) — required for Spring Boot 3.4.4 / Mockito / ByteBuddy compatibility (system default JDK 25.0.4 fails Mockito instrumentation on ByteBuddy 1.15.11)
+- **Java JDK 25** — required by `backend/pom.xml` (`java.version=25`)
 - **Apache Maven** `3.9.16`
-- **Node.js** `v24.12.0` & **npm** `11.6.2`
+- **Node.js** `24.x` & npm (CI uses Node 24)
 - **PostgreSQL** `19.0` running on `localhost:5432` with database `ecommerce_db`
 
 ---
@@ -33,6 +33,8 @@ Never commit actual `.env` files or database credentials.
 
 ### Backend (`backend\.env`)
 Spring Boot loads variables automatically from `backend\.env` via `DotenvEnvironmentPostProcessor` (searching `.env` and `backend\.env`) before resolving `application.yml`, while OS environment variables always take precedence.
+
+The local dotenv file is ignored for `prod`/`production`; those profiles require explicit environment variables and do not fall back to local development credentials.
 
 Create `backend\.env` from `backend\.env.example`:
 ```cmd
@@ -83,8 +85,6 @@ psql -U postgres -c "CREATE DATABASE ecommerce_db;"
 Open a **Windows CMD** window in `d:\E-Commerse`:
 ```cmd
 cd backend
-set JAVA_HOME=C:\Program Files\Java\jdk-21.0.10
-set PATH=%JAVA_HOME%\bin;%PATH%
 mvn test
 mvn spring-boot:run
 ```
@@ -95,8 +95,6 @@ Backend API will be available at:
 To build an executable JAR and run it directly:
 ```cmd
 cd backend
-set JAVA_HOME=C:\Program Files\Java\jdk-21.0.10
-set PATH=%JAVA_HOME%\bin;%PATH%
 mvn package
 java -jar target\ecommerce-backend-0.0.1-SNAPSHOT.jar
 ```
@@ -114,10 +112,18 @@ Frontend will start on:
 To lint, run unit tests, and create a production build:
 ```cmd
 cd frontend
-node --test src\services\*.test.js
+npm test
 npm run lint
 npm run build
 ```
+
+## Verification Status
+
+- Backend unit/controller/service tests and frontend unit tests, lint, production build, and mocked Playwright smoke tests have been run locally.
+- Flyway V1–V10, upgrade/backfill, JPA validation, COD constraint behavior, stock concurrency, and payout concurrency have partial/targeted local PostgreSQL evidence against the isolated `shopsphere_phase7a_test` database.
+- `.github/workflows/ci.yml` provides hosted CI jobs, but a GitHub-hosted run has not been executed or reported here.
+- Razorpay sandbox, Cloudinary sandbox, Docker image execution, real remote database migration, remote deployment, and live production/provider E2E verification remain manual external checks.
+- Playwright tests use mocked API responses and are smoke coverage, not evidence of real backend/provider integration.
 
 ---
 

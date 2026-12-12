@@ -51,6 +51,47 @@ class HealthControllerTest {
     private ShopSphereUserDetailsService userDetailsService;
 
     @Test
+    void liveAndReadyEndpointsExposeSeparateProcessAndDatabaseStates() throws Exception {
+        HealthResponse live = new HealthResponse(
+                "UP",
+                "ecommerce-backend",
+                "Backend process is alive.",
+                Instant.parse("2026-12-02T04:00:00Z"),
+                null
+        );
+        HealthResponse ready = new HealthResponse(
+                "UP",
+                "ecommerce-backend",
+                "Backend API is running and database is operational.",
+                Instant.parse("2026-12-02T04:00:00Z"),
+                new DatabaseHealth("UP")
+        );
+        HealthResponse degraded = new HealthResponse(
+                "DEGRADED",
+                "ecommerce-backend",
+                "Backend API is running, but the database is currently unreachable.",
+                Instant.parse("2026-12-02T04:00:00Z"),
+                new DatabaseHealth("DOWN")
+        );
+
+        when(healthService.checkLiveness()).thenReturn(live);
+        when(healthService.checkHealth()).thenReturn(ready);
+
+        mockMvc.perform(get("/api/health/live"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"))
+                .andExpect(jsonPath("$.database").doesNotExist());
+        mockMvc.perform(get("/api/health/ready"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.database.status").value("UP"));
+
+        when(healthService.checkHealth()).thenReturn(degraded);
+        mockMvc.perform(get("/api/health/ready"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.database.status").value("DOWN"));
+    }
+
+    @Test
     void getHealthReturnsOnlySafeOperationalFieldsWhenConnected() throws Exception {
         HealthResponse response = new HealthResponse(
                 "UP",

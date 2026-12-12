@@ -78,6 +78,13 @@ public class JwtService {
         if ("None".equals(normalizedSameSite) && !cookieSecure) {
             throw new IllegalStateException("JWT_COOKIE_SAME_SITE=None requires JWT_COOKIE_SECURE=true.");
         }
+        boolean productionProfile = isProductionProfile(environment);
+        if (productionProfile && !cookieSecure) {
+            throw new IllegalStateException("JWT_COOKIE_SECURE must be true in production.");
+        }
+        if (productionProfile && !"None".equals(normalizedSameSite)) {
+            throw new IllegalStateException("JWT_COOKIE_SAME_SITE must be None in production.");
+        }
         boolean productionMode = requirePersistentSecret || cookieSecure || isProductionProfile(environment);
         this.secretKey = resolveSigningKey(configuredSecret, productionMode);
         this.expirationMs = expirationMs;

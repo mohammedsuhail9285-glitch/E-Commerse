@@ -61,6 +61,24 @@ class JwtServiceTest {
     }
 
     @Test
+    void productionRequiresSecureCrossSiteCookiesEvenWhenOverridesAreProvided() {
+        MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("prod", "dev");
+
+        assertThatThrownBy(() ->
+                new JwtService(VALID_SECRET, 3600000L, "shopsphere_auth", false, "Lax", false, env)
+        )
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("JWT_COOKIE_SECURE must be true");
+
+        assertThatThrownBy(() ->
+                new JwtService(VALID_SECRET, 3600000L, "shopsphere_auth", true, "Lax", false, env)
+        )
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("JWT_COOKIE_SAME_SITE must be None");
+    }
+
+    @Test
     void sameSiteNoneWithoutSecureFlagThrowsIllegalState() {
         MockEnvironment env = new MockEnvironment();
         assertThatThrownBy(() ->
@@ -86,7 +104,7 @@ class JwtServiceTest {
         prodEnv.setActiveProfiles("prod");
 
         assertThatThrownBy(() ->
-                new JwtService("", 86400000L, "shopsphere_auth", false, "Lax", false, prodEnv)
+                new JwtService("", 86400000L, "shopsphere_auth", true, "None", false, prodEnv)
         )
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("256 bits");

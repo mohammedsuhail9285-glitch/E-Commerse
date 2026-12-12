@@ -18,9 +18,17 @@ The backend uses **Spring Data JPA / Hibernate** with the **PostgreSQL JDBC Driv
    ```
 
 Flyway manages the schema. Keep Hibernate on `ddl-auto=validate`; do not use schema
-generation to make local schema changes. The Phase 4 financial schema is versioned
-through V7 (ledger and payouts) and V8 (payment review resolution cycles and unique
-bank transfer references). Apply migrations only to the local `ecommerce_db` target.
+generation to make local schema changes. The migration chain is V1–V10:
+
+- V1 baseline
+- V2–V6 seller, moderation, and COD/fulfillment foundation
+- V7–V8 financial ledger and payout foundation
+- V9 returns/refunds
+- V10 product reviews and notifications
+
+Apply migrations only to an explicitly approved local test or development target.
+Do not point normal or automated setup at `ecommerce_db` for destructive verification.
+The isolated Phase 7A test database is `shopsphere_phase7a_test`.
 
 V9 introduces the returns/refunds domain and configurable global, category, and product
 return-policy scopes. ShopSphere's initial return window is seven calendar days from
@@ -31,8 +39,9 @@ seller ledger adjustments.
 
 ### PostgreSQL 19 / Flyway compatibility
 
-The local database was verified as PostgreSQL 19.0 and the V1–V8 migrations and JPA
-schema validation succeeded against it. Flyway logs a compatibility warning because
-PostgreSQL 19 is newer than the PostgreSQL versions it has verified. Treat that as a
-tooling compatibility warning, not as proof of a migration failure; recheck Flyway
-support before upgrading or relying on PostgreSQL 19-specific features.
+Targeted local PostgreSQL 19.0 verification used Flyway V1–V10 and JPA validation
+against only `shopsphere_phase7a_test`. Flyway logs a compatibility warning because
+PostgreSQL 19 is newer than the PostgreSQL versions it had verified in the recorded run.
+Treat that as a tooling compatibility warning, not as proof of a migration failure.
+Recheck Flyway support and migration behavior before upgrading or relying on
+PostgreSQL 19-specific features.

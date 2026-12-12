@@ -99,6 +99,53 @@ class SellerProductServiceTest {
     }
 
     @Test
+    void createSellerProductStoresImportedCloudinaryUrlInsteadOfExternalUrl() {
+        ExternalImageUrlImporter importer = mock(ExternalImageUrlImporter.class);
+        SellerProductService importingService = new SellerProductService(
+                productRepository,
+                orderRepository,
+                sellerAccountService,
+                imageStorageGateway,
+                importer
+        );
+        Seller operational = seller(10L, 100L, SellerApprovalStatus.APPROVED, true);
+        when(sellerAccountService.requireOperationalSeller(100L)).thenReturn(operational);
+        when(productRepository.existsBySkuIgnoreCase("POL-IMPORT-01")).thenReturn(false);
+        when(importer.importUrl("https://images.example.com/imported.jpg", null))
+                .thenReturn(new StoredImageResult(
+                        "https://res.cloudinary.com/demo/image/upload/imported.jpg",
+                        "shopsphere/products/imported",
+                        "jpg",
+                        800,
+                        600,
+                        12000L
+                ));
+        when(productRepository.saveAndFlush(any(Product.class))).thenAnswer(invocation -> {
+            Product saved = invocation.getArgument(0);
+            saved.setId(56L);
+            saved.setCreatedAt(Instant.now());
+            saved.setUpdatedAt(Instant.now());
+            return saved;
+        });
+
+        SellerProductResponse created = importingService.createSellerProduct(100L, request(
+                "Imported Oil",
+                "Imported from a public HTTPS image",
+                new BigDecimal("499.00"),
+                "Grocery",
+                "Kovai",
+                "pol-import-01",
+                "https://images.example.com/imported.jpg",
+                25,
+                true
+        ));
+
+        assertThat(created.imageUrl()).isEqualTo(
+                "https://res.cloudinary.com/demo/image/upload/imported.jpg"
+        );
+    }
+
+    @Test
     void duplicateSkuReturnsConflictWithoutLeakingOwningSellerInformation() {
         Seller operational = seller(10L, 100L, SellerApprovalStatus.APPROVED, true);
         when(sellerAccountService.requireOperationalSeller(100L)).thenReturn(operational);

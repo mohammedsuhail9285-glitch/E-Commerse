@@ -1,0 +1,213 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Run backend tests
+        working-directory: backend
+        env:
+          RAZORPAY_KEY_ID: ""
+          RAZORPAY_KEY_SECRET: ""
+          RAZORPAY_WEBHOOK_SECRET: ""
+          CLOUDINARY_CLOUD_NAME: ""
+          CLOUDINARY_API_KEY: ""
+          CLOUDINARY_API_SECRET: ""
+        run: mvn -B test
+
+      - name: Publish backend test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          if-no-files-found: warn
+          path: |
+            backend/target/surefire-reports/
+            backend/target/site/jacoco/
+
+  postgres-7a:
+    name: PostgreSQL 7A verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_DB: shopsphere_phase7a_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d shopsphere_phase7a_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Run PostgreSQL migration and concurrency tests
+        working-directory: backend
+        env:
+          PHASE7A_POSTGRES_TESTS: "true"
+          PHASE7A_TEST_DB_URL: "jdbc:postgresql://127.0.0.1:5432/shopsphere_phase7a_test"
+          PHASE7A_TEST_DB_USERNAME: postgres
+          PHASE7A_TEST_DB_PASSWORD: postgres
+          JWT_REQUIRE_PERSISTENT_SECRET: "false"
+          JWT_SECRET: "ci-only-dummy-secret-that-is-at-least-32-characters"
+          RAZORPAY_KEY_ID: ""
+          RAZORPAY_KEY_SECRET: ""
+          RAZORPAY_WEBHOOK_SECRET: ""
+          CLOUDINARY_CLOUD_NAME: ""
+          CLOUDINARY_API_KEY: ""
+          CLOUDINARY_API_SECRET: ""
+        run: mvn -B "-Dtest=PostgresPhase7aMigrationTest,PostgresPhase7aUpgradeBackfillTest,PostgresStockConcurrencyTest,PostgresPayoutConcurrencyTest,PostgresCodPartialCollectionInitializerTest" test
+
+      - name: Publish PostgreSQL 7A test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-7a-test-reports
+          if-no-files-found: warn
+          path: backend/target/surefire-reports/
+
+  frontend:
+    name: Frontend tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run frontend tests
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: "http://127.0.0.1:8080/api"
+        run: |
+          set -o pipefail
+          mkdir -p test-results
+          npm test 2>&1 | tee test-results/frontend-tests.txt
+
+      - name: Run frontend lint
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: "http://127.0.0.1:8080/api"
+        run: npm run lint
+
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run mocked browser smoke tests
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: "http://127.0.0.1:8080/api"
+        run: npm run test:e2e
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: "http://127.0.0.1:8080/api"
+        run: npm run build
+
+      - name: Publish frontend verification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-verification
+          if-no-files-found: warn
+          path: |
+            frontend/test-results/
+            frontend/dist/
+
+  security:
+    name: Security and dependency verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Scan source history for secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Review dependency changes
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@v4
+
+      - name: Run frontend production dependency audit
+        working-directory: frontend
+        run: |
+          npm ci
+          npm audit --omit=dev --audit-level=high
+
+      - name: Capture backend dependency inventory
+        working-directory: backend
+        run: mvn -B -DskipTests dependency:tree -Dscope=runtime

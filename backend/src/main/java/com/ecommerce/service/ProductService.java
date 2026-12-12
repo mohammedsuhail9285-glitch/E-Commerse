@@ -17,6 +17,7 @@ import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
 import com.ecommerce.repository.ProductReviewRepository;
 import com.ecommerce.repository.SellerRepository;
+import com.ecommerce.service.ImageStorageGateway.StoredImageResult;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
@@ -65,9 +66,10 @@ public class ProductService {
     private final ImageStorageGateway imageStorageGateway;
     private final SellerRepository sellerRepository;
     private final ProductReviewRepository reviewRepository;
+    private final ExternalImageUrlImporter externalImageUrlImporter;
 
     public ProductService(ProductRepository productRepository, OrderRepository orderRepository) {
-        this(productRepository, orderRepository, null, null, null);
+        this(productRepository, orderRepository, null, null, null, null);
     }
 
     public ProductService(
@@ -75,7 +77,7 @@ public class ProductService {
             OrderRepository orderRepository,
             ImageStorageGateway imageStorageGateway
     ) {
-        this(productRepository, orderRepository, imageStorageGateway, null, null);
+        this(productRepository, orderRepository, imageStorageGateway, null, null, null);
     }
 
     public ProductService(
@@ -84,7 +86,17 @@ public class ProductService {
             ImageStorageGateway imageStorageGateway,
             SellerRepository sellerRepository
     ) {
-        this(productRepository, orderRepository, imageStorageGateway, sellerRepository, null);
+        this(productRepository, orderRepository, imageStorageGateway, sellerRepository, null, null);
+    }
+
+    public ProductService(
+            ProductRepository productRepository,
+            OrderRepository orderRepository,
+            ImageStorageGateway imageStorageGateway,
+            SellerRepository sellerRepository,
+            ProductReviewRepository reviewRepository
+    ) {
+        this(productRepository, orderRepository, imageStorageGateway, sellerRepository, reviewRepository, null);
     }
 
     @Autowired
@@ -93,13 +105,15 @@ public class ProductService {
             OrderRepository orderRepository,
             ImageStorageGateway imageStorageGateway,
             SellerRepository sellerRepository,
-            ProductReviewRepository reviewRepository
+            ProductReviewRepository reviewRepository,
+            ExternalImageUrlImporter externalImageUrlImporter
     ) {
         this.productRepository = productRepository;
         this.orderRepository = orderRepository;
         this.imageStorageGateway = imageStorageGateway;
         this.sellerRepository = sellerRepository;
         this.reviewRepository = reviewRepository;
+        this.externalImageUrlImporter = externalImageUrlImporter;
     }
 
     /**
@@ -212,8 +226,10 @@ public class ProductService {
             throw duplicateSkuException(normalizedSku);
         }
 
+        ImportedImageRequest imported = importExternalImageUrl(request, null);
+
         Product product = new Product();
-        ProductMapper.applyRequest(request, product, true);
+        ProductMapper.applyRequest(imported.request(), product, true);
         if (sellerRepository != null) {
             product.setSeller(sellerRepository.resolveDefaultHouseSeller());
         }
@@ -224,7 +240,11 @@ public class ProductService {
         try {
             saved = productRepository.save(product);
         } catch (DataIntegrityViolationException ex) {
+            cleanupImportedAsset(imported.asset());
             throw duplicateSkuException(normalizedSku, ex);
+        } catch (RuntimeException ex) {
+            cleanupImportedAsset(imported.asset());
+            throw ex;
         }
         return toResponse(saved, ratingSummaries(List.of(saved)));
     }
@@ -240,12 +260,17 @@ public class ProductService {
             throw duplicateSkuException(normalizedSku);
         }
 
-        ProductMapper.applyRequest(request, existing, false);
+        ImportedImageRequest imported = importExternalImageUrl(request, id);
+        ProductMapper.applyRequest(imported.request(), existing, false);
         Product updated;
         try {
             updated = productRepository.save(existing);
         } catch (DataIntegrityViolationException ex) {
+            cleanupImportedAsset(imported.asset());
             throw duplicateSkuException(normalizedSku, ex);
+        } catch (RuntimeException ex) {
+            cleanupImportedAsset(imported.asset());
+            throw ex;
         }
         return toResponse(updated, ratingSummaries(List.of(updated)));
     }
@@ -332,6 +357,49 @@ public class ProductService {
                 existing.getSku(),
                 "Product \"" + existing.getName() + "\" (" + existing.getSku() + ") was permanently deleted."
         );
+    }
+
+    private ImportedImageRequest importExternalImageUrl(ProductRequest request, Long productId) {
+        if (externalImageUrlImporter == null
+                || request.imageUrl() == null
+                || request.imageUrl().isBlank()) {
+            return new ImportedImageRequest(request, null);
+        }
+
+        StoredImageResult imported = externalImageUrlImporter.importUrl(request.imageUrl(), productId);
+        if (imported == null || imported.url() == null || imported.url().isBlank()) {
+            return new ImportedImageRequest(request, null);
+        }
+
+        ProductRequest importedRequest = new ProductRequest(
+                request.name(),
+                request.description(),
+                request.price(),
+                request.category(),
+                request.brand(),
+                request.sku(),
+                imported.url(),
+                request.stockQuantity(),
+                request.active()
+        );
+        return new ImportedImageRequest(importedRequest, imported);
+    }
+
+    private void cleanupImportedAsset(StoredImageResult asset) {
+        if (asset == null
+                || asset.storagePublicId() == null
+                || asset.storagePublicId().isBlank()
+                || imageStorageGateway == null) {
+            return;
+        }
+        try {
+            imageStorageGateway.deleteImage(asset.storagePublicId());
+        } catch (RuntimeException ex) {
+            log.warn("Unable to clean up imported product image publicId={}: {}", asset.storagePublicId(), ex.getMessage());
+        }
+    }
+
+    private record ImportedImageRequest(ProductRequest request, StoredImageResult asset) {
     }
 
     static Pageable buildValidatedPageable(

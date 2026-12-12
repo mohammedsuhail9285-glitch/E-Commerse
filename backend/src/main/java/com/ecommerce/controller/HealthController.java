@@ -24,4 +24,18 @@ public class HealthController {
     public ResponseEntity<HealthResponse> getHealth() {
         return ResponseEntity.ok(healthService.checkHealth());
     }
+
+    @GetMapping("/live")
+    public ResponseEntity<HealthResponse> getLiveness() {
+        return ResponseEntity.ok(healthService.checkLiveness());
+    }
+
+    @GetMapping("/ready")
+    public ResponseEntity<HealthResponse> getReadiness() {
+        HealthResponse response = healthService.checkHealth();
+        if ("UP".equals(response.status())) {
+            return ResponseEntity.ok(response);
+        }
+        return ResponseEntity.status(503).body(response);
+    }
 }

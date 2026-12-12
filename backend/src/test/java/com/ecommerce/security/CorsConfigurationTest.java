@@ -32,6 +32,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -157,9 +158,74 @@ class CorsConfigurationTest {
                 mock(RestAccessDeniedHandler.class),
                 mock(ObjectProvider.class),
                 mock(ObjectProvider.class),
-                "https://shopsphere.pages.dev,*"
+                "https://shopsphere.pages.dev,*",
+                new MockEnvironment()
         ))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("explicit origins without '*'");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void productionCorsRejectsInsecureLocalAndNonOriginValues() {
+        MockEnvironment productionEnvironment = new MockEnvironment();
+        productionEnvironment.setActiveProfiles("prod");
+
+        assertThatThrownBy(() -> new SecurityConfig(
+                mock(JwtAuthenticationFilter.class),
+                mock(JwtService.class),
+                mock(RestAuthenticationEntryPoint.class),
+                mock(RestAccessDeniedHandler.class),
+                mock(ObjectProvider.class),
+                mock(ObjectProvider.class),
+                "http://shopsphere.example",
+                productionEnvironment
+        ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("must use HTTPS");
+
+        assertThatThrownBy(() -> new SecurityConfig(
+                mock(JwtAuthenticationFilter.class),
+                mock(JwtService.class),
+                mock(RestAuthenticationEntryPoint.class),
+                mock(RestAccessDeniedHandler.class),
+                mock(ObjectProvider.class),
+                mock(ObjectProvider.class),
+                "https://localhost",
+                productionEnvironment
+        ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("localhost or loopback");
+
+        assertThatThrownBy(() -> new SecurityConfig(
+                mock(JwtAuthenticationFilter.class),
+                mock(JwtService.class),
+                mock(RestAuthenticationEntryPoint.class),
+                mock(RestAccessDeniedHandler.class),
+                mock(ObjectProvider.class),
+                mock(ObjectProvider.class),
+                "https://shopsphere.example/path",
+                productionEnvironment
+        ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("without a path");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void rejectsEmptyOrMalformedAllowedOrigins() {
+        for (String origins : new String[]{"", "https://shopsphere.example,", "https://user@shopsphere.example"}) {
+            assertThatThrownBy(() -> new SecurityConfig(
+                    mock(JwtAuthenticationFilter.class),
+                    mock(JwtService.class),
+                    mock(RestAuthenticationEntryPoint.class),
+                    mock(RestAccessDeniedHandler.class),
+                    mock(ObjectProvider.class),
+                    mock(ObjectProvider.class),
+                    origins,
+                    new MockEnvironment()
+            ))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 }

@@ -14,12 +14,13 @@ import org.springframework.core.Ordered;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.MutablePropertySources;
+import org.springframework.core.env.Profiles;
 import org.springframework.core.env.StandardEnvironment;
 
 /**
  * Loads variables from a local {@code .env} file (searching {@code .env} and {@code backend/.env})
- * before Spring Boot resolves {@code application.yml} placeholders. Existing OS environment
- * variables and JVM system properties retain higher precedence.
+ * before Spring Boot resolves {@code application.yml} placeholders. It is disabled for production
+ * profiles; elsewhere, OS environment variables and JVM system properties retain higher precedence.
  */
 public class DotenvEnvironmentPostProcessor implements EnvironmentPostProcessor, Ordered {
 
@@ -40,6 +41,9 @@ public class DotenvEnvironmentPostProcessor implements EnvironmentPostProcessor,
     }
 
     static void loadFromCandidates(ConfigurableEnvironment environment, List<Path> candidates) {
+        if (environment.acceptsProfiles(Profiles.of("prod", "production"))) {
+            return;
+        }
         for (Path candidate : candidates) {
             if (Files.isRegularFile(candidate) && Files.isReadable(candidate)) {
                 Map<String, Object> parsed = parseEnvFile(candidate);

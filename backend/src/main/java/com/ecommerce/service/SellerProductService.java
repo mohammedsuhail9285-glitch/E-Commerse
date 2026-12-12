@@ -15,6 +15,7 @@ import com.ecommerce.mapper.ProductMapper;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
 import com.ecommerce.repository.ProductRepository.SellerProductStatsProjection;
+import com.ecommerce.service.ImageStorageGateway.StoredImageResult;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -23,6 +24,7 @@ import java.util.Locale;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -46,6 +48,7 @@ public class SellerProductService {
     private final OrderRepository orderRepository;
     private final SellerAccountService sellerAccountService;
     private final ImageStorageGateway imageStorageGateway;
+    private final ExternalImageUrlImporter externalImageUrlImporter;
 
     public SellerProductService(
             ProductRepository productRepository,
@@ -53,10 +56,22 @@ public class SellerProductService {
             SellerAccountService sellerAccountService,
             ImageStorageGateway imageStorageGateway
     ) {
+        this(productRepository, orderRepository, sellerAccountService, imageStorageGateway, null);
+    }
+
+    @Autowired
+    public SellerProductService(
+            ProductRepository productRepository,
+            OrderRepository orderRepository,
+            SellerAccountService sellerAccountService,
+            ImageStorageGateway imageStorageGateway,
+            ExternalImageUrlImporter externalImageUrlImporter
+    ) {
         this.productRepository = productRepository;
         this.orderRepository = orderRepository;
         this.sellerAccountService = sellerAccountService;
         this.imageStorageGateway = imageStorageGateway;
+        this.externalImageUrlImporter = externalImageUrlImporter;
     }
 
     public SellerProductDashboardStatsResponse getSellerDashboardStats(Long userId) {
@@ -128,8 +143,9 @@ public class SellerProductService {
             throw ProductService.duplicateSkuException(normalizedSku);
         }
 
+        ImportedImageRequest imported = importExternalImageUrl(request, null);
         Product product = new Product();
-        ProductMapper.applyRequest(request, product, true);
+        ProductMapper.applyRequest(imported.request(), product, true);
         product.setSeller(seller);
         product.markPendingReview(Instant.now());
 
@@ -137,7 +153,11 @@ public class SellerProductService {
         try {
             saved = productRepository.saveAndFlush(product);
         } catch (DataIntegrityViolationException ex) {
+            cleanupImportedAsset(imported.asset());
             throw ProductService.duplicateSkuException(normalizedSku, ex);
+        } catch (RuntimeException ex) {
+            cleanupImportedAsset(imported.asset());
+            throw ex;
         }
 
         log.info("Seller id={} created product id={} (sku={}) with PENDING_REVIEW status.",
@@ -156,10 +176,11 @@ public class SellerProductService {
             throw ProductService.duplicateSkuException(normalizedSku);
         }
 
-        boolean requiresReModeration = hasModeratedFieldChanges(existing, request, normalizedSku);
+        ImportedImageRequest imported = importExternalImageUrl(request, productId);
+        boolean requiresReModeration = hasModeratedFieldChanges(existing, imported.request(), normalizedSku);
         ProductApprovalStatus previousStatus = existing.getApprovalStatus();
 
-        ProductMapper.applyRequest(request, existing, false);
+        ProductMapper.applyRequest(imported.request(), existing, false);
 
         if (previousStatus == ProductApprovalStatus.REJECTED
                 || (previousStatus == ProductApprovalStatus.APPROVED && requiresReModeration)) {
@@ -176,7 +197,11 @@ public class SellerProductService {
         try {
             updated = productRepository.saveAndFlush(existing);
         } catch (DataIntegrityViolationException ex) {
+            cleanupImportedAsset(imported.asset());
             throw ProductService.duplicateSkuException(normalizedSku, ex);
+        } catch (RuntimeException ex) {
+            cleanupImportedAsset(imported.asset());
+            throw ex;
         }
         return ProductMapper.toSellerResponse(updated);
     }
@@ -228,6 +253,49 @@ public class SellerProductService {
     private Product findOwnedProductOrThrow(Long productId, Long sellerId) {
         return productRepository.findByIdAndSellerId(productId, sellerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
+    }
+
+    private ImportedImageRequest importExternalImageUrl(ProductRequest request, Long productId) {
+        if (externalImageUrlImporter == null
+                || request.imageUrl() == null
+                || request.imageUrl().isBlank()) {
+            return new ImportedImageRequest(request, null);
+        }
+
+        StoredImageResult imported = externalImageUrlImporter.importUrl(request.imageUrl(), productId);
+        if (imported == null || imported.url() == null || imported.url().isBlank()) {
+            return new ImportedImageRequest(request, null);
+        }
+
+        ProductRequest importedRequest = new ProductRequest(
+                request.name(),
+                request.description(),
+                request.price(),
+                request.category(),
+                request.brand(),
+                request.sku(),
+                imported.url(),
+                request.stockQuantity(),
+                request.active()
+        );
+        return new ImportedImageRequest(importedRequest, imported);
+    }
+
+    private void cleanupImportedAsset(StoredImageResult asset) {
+        if (asset == null
+                || asset.storagePublicId() == null
+                || asset.storagePublicId().isBlank()
+                || imageStorageGateway == null) {
+            return;
+        }
+        try {
+            imageStorageGateway.deleteImage(asset.storagePublicId());
+        } catch (RuntimeException ex) {
+            log.warn("Unable to clean up imported product image publicId={}: {}", asset.storagePublicId(), ex.getMessage());
+        }
+    }
+
+    private record ImportedImageRequest(ProductRequest request, StoredImageResult asset) {
     }
 
     private static boolean hasModeratedFieldChanges(

@@ -8,13 +8,14 @@ import com.ecommerce.security.RestAccessDeniedHandler;
 import com.ecommerce.security.RestAuthenticationEntryPoint;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -69,7 +70,8 @@ public class SecurityConfig {
             RestAccessDeniedHandler accessDeniedHandler,
             ObjectProvider<RateLimitProperties> rateLimitPropertiesProvider,
             ObjectProvider<JsonMapper> jsonMapperProvider,
-            @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:5174}") String allowedOriginsCsv
+            @Value("${app.cors.allowed-origins}") String allowedOriginsCsv,
+            Environment environment
     ) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.jwtService = jwtService;
@@ -77,20 +79,8 @@ public class SecurityConfig {
         this.accessDeniedHandler = accessDeniedHandler;
         this.rateLimitPropertiesProvider = rateLimitPropertiesProvider;
         this.jsonMapperProvider = jsonMapperProvider;
-        this.allowedOrigins = parseAllowedOrigins(allowedOriginsCsv);
-    }
-
-    private static List<String> parseAllowedOrigins(String allowedOriginsCsv) {
-        List<String> origins = Arrays.stream(allowedOriginsCsv.split(","))
-                .map(String::trim)
-                .filter(origin -> !origin.isEmpty())
-                .toList();
-        if (origins.stream().anyMatch(origin -> origin.contains("*"))) {
-            throw new IllegalArgumentException(
-                    "CORS allowed origins must be explicit origins without '*' when credentials are enabled."
-            );
-        }
-        return origins;
+        boolean productionProfile = environment.acceptsProfiles(Profiles.of("prod", "production"));
+        this.allowedOrigins = CorsOriginValidator.parse(allowedOriginsCsv, productionProfile);
     }
 
     @Bean
@@ -121,6 +111,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/health").permitAll()
+                        .requestMatchers("/api/health/live", "/api/health/ready").permitAll()
+                        .requestMatchers("/actuator/health/liveness", "/actuator/health/readiness").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/logout", "/api/seller/register").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()

@@ -48,6 +48,16 @@ public class HealthService {
         );
     }
 
+    public HealthResponse checkLiveness() {
+        return new HealthResponse(
+                "UP",
+                "ecommerce-backend",
+                "Backend process is alive.",
+                Instant.now(),
+                null
+        );
+    }
+
     private DatabaseHealth probeDatabase() {
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement("SELECT 1");

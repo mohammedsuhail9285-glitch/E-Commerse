@@ -7,6 +7,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.repository.SellerRepository;
 import org.mockito.ArgumentMatchers;
 
 import org.springframework.jdbc.core.ResultSetExtractor;
@@ -45,8 +47,24 @@ class ProductionConfigTest {
     @Test
     void prodProfileAppliesCrossSiteHttpsCookieAndPersistentJwtDefaults() {
         contextRunner
-                .withPropertyValues("spring.profiles.active=prod")
+                .withPropertyValues(
+                        "spring.profiles.active=prod",
+                        "DB_URL=jdbc:postgresql://db.example.com/shopsphere",
+                        "DB_USERNAME=shopsphere_test",
+                        "DB_PASSWORD=not-a-real-password",
+                        "JWT_SECRET=test-only-production-secret-with-at-least-32-bytes",
+                        "CORS_ALLOWED_ORIGINS=https://shopsphere.example"
+                )
                 .run(context -> {
+                    assertThat(context.getEnvironment().getProperty("app.seed.enabled")).isEqualTo("false");
+                    assertThat(context.getEnvironment().getProperty("spring.datasource.url"))
+                            .isEqualTo("jdbc:postgresql://db.example.com/shopsphere");
+                    assertThat(context.getEnvironment().getProperty("spring.datasource.username"))
+                            .isEqualTo("shopsphere_test");
+                    assertThat(context.getEnvironment().getProperty("app.cors.allowed-origins"))
+                            .isEqualTo("https://shopsphere.example");
+                    assertThat(context.getEnvironment().getProperty("app.security.jwt.secret"))
+                            .isEqualTo("test-only-production-secret-with-at-least-32-bytes");
                     assertThat(context.getEnvironment().getProperty("app.security.jwt.cookie-secure")).isEqualTo("true");
                     assertThat(context.getEnvironment().getProperty("app.security.jwt.cookie-same-site")).isEqualTo("None");
                     assertThat(context.getEnvironment().getProperty("app.security.jwt.require-persistent-secret"))
@@ -59,6 +77,41 @@ class ProductionConfigTest {
                             .isEqualTo("X-Forwarded-Proto");
                     assertThat(context.getEnvironment().getProperty("server.tomcat.remoteip.internal-proxies"))
                             .contains("10\\.\\d{1,3}");
+                    assertThat(context.getEnvironment().getProperty(
+                            "spring.datasource.hikari.initialization-fail-timeout"
+                    )).isEqualTo("10000");
+                });
+    }
+
+    @Test
+    void sampleSeederRequiresExplicitOptInAndDevelopmentProfile() {
+        contextRunner
+                .withBean(ProductRepository.class, () -> mock(ProductRepository.class))
+                .withBean(SellerRepository.class, () -> mock(SellerRepository.class))
+                .withUserConfiguration(ProductSeeder.class)
+                .run(context -> {
+                    assertThat(context.getEnvironment().getProperty("app.seed.enabled")).isEqualTo("false");
+                    assertThat(context).doesNotHaveBean(ProductSeeder.class);
+                });
+
+        contextRunner
+                .withPropertyValues("spring.profiles.active=dev", "app.seed.enabled=true")
+                .withBean(ProductRepository.class, () -> mock(ProductRepository.class))
+                .withBean(SellerRepository.class, () -> mock(SellerRepository.class))
+                .withUserConfiguration(ProductSeeder.class)
+                .run(context -> assertThat(context).hasSingleBean(ProductSeeder.class));
+    }
+
+    @Test
+    void productionProfileCannotRegisterSampleSeederEvenWithDevProfileAndExplicitOptIn() {
+        contextRunner
+                .withPropertyValues("spring.profiles.active=prod,dev", "app.seed.enabled=true")
+                .withBean(ProductRepository.class, () -> mock(ProductRepository.class))
+                .withBean(SellerRepository.class, () -> mock(SellerRepository.class))
+                .withUserConfiguration(ProductSeeder.class)
+                .run(context -> {
+                    assertThat(context.getEnvironment().getProperty("app.seed.enabled")).isEqualTo("true");
+                    assertThat(context).doesNotHaveBean(ProductSeeder.class);
                 });
     }
 

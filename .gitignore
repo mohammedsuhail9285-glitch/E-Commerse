@@ -37,3 +37,7 @@ Thumbs.db
 
 # Build output
 build/
+
+# Playwright browser verification
+frontend/test-results/
+frontend/playwright-report/
